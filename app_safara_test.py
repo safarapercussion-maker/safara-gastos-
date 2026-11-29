@@ -384,16 +384,16 @@ st.markdown(
 
     .safara-footer {{ text-align:center; padding:14px 0 6px; }}
     .safara-footer .sparta-circle-logo {{
-        border-color:#f68263 !important;
-        background:radial-gradient(ellipse at 49% 34%, #35131c, #140e13 42%, #08070a 76%);
-        box-shadow:inset 0 2px 4px #ffb0819c, inset 0 -8px 18px #030204,
-                   0 9px 20px #030203, 0 0 30px #cb3d3059 !important;
+        border:3px solid #f8896e !important;
+        background:radial-gradient(ellipse at 49% 34%, #511c29, #251019 44%, #0a070a 79%);
+        box-shadow:inset 0 3px 5px #ffd0aa, inset 0 -9px 18px #050205,
+                   0 5px 0 #6e2430, 0 12px 19px #030203, 0 0 29px #f064596e !important;
     }}
-    .safara-footer .sparta-circle-logo img {{ filter:brightness(1.22) drop-shadow(0 2px 2px #31030b); }}
+    .safara-footer .sparta-circle-logo img {{ filter:brightness(1.58) saturate(1.16) contrast(1.1) drop-shadow(0 3px 2px #31030b); }}
     .somos-fuego-footer {{
         position:relative; display:inline-block; color:#ffb454 !important;
         font:900 clamp(1.35rem,5vw,2rem) 'Cinzel',serif; letter-spacing:.14em;
-        text-shadow:0 1px #fff0b7, 0 4px #712612, 0 0 22px #ff630085; margin:20px 0 12px;
+        text-shadow:0 1px #ffe39a, 0 4px #712612, 0 0 12px #ff982b, 0 0 25px #ff63009c; margin:20px 0 12px;
     }}
     .somos-fuego-footer::before, .somos-fuego-footer::after {{
         position:absolute; pointer-events:none; color:#ffe0a2; font-size:.6em; text-shadow:0 0 9px #ff852e;
@@ -805,38 +805,30 @@ st.markdown(
         display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
     }}
     .st-key-recordatorio_safara button[kind="primary"] {{ background:#642c41 !important; border-color:#ba727e !important; }}
-    .st-key-seccion_principal_safara [role="radiogroup"], .st-key-seccion_finanzas [role="radiogroup"] {{ gap:6px !important; }}
-    .st-key-seccion_principal_safara label[data-baseweb="radio"], .st-key-seccion_finanzas label[data-baseweb="radio"] {{
+    .st-key-seccion_finanzas [role="radiogroup"] {{ gap:6px !important; }}
+    .st-key-seccion_finanzas label[data-baseweb="radio"] {{
         border:1px solid #46434a; border-radius:9px; min-height:42px; padding:4px 10px !important; background:#201e23;
     }}
-    .st-key-seccion_principal_safara label:has(input:checked), .st-key-seccion_finanzas label:has(input:checked) {{
-        background:#4e2837; border-color:#a76674;
-    }}
-    .st-key-seccion_principal_safara label[data-baseweb="radio"]:focus-within,
-    .st-key-seccion_finanzas label[data-baseweb="radio"]:focus-within {{ outline:2px solid #ffc2b4; }}
-    .st-key-btn_logout_piro button {{
-        background:#241a21 !important; border-color:#805568 !important;
-        box-shadow:none !important; text-transform:none !important; padding-inline:6px !important;
-    }}
+    .st-key-seccion_finanzas label:has(input:checked) {{ background:#4e2837; border-color:#a76674; }}
     .st-key-viernes_safara [data-testid="stCaptionContainer"] p {{ color:#ded7dc !important; }}
     @media (max-width:520px) {{
-        .st-key-seccion_principal_safara [role="radiogroup"] {{ display:grid !important; grid-template-columns:repeat(2,minmax(0,1fr)); }}
-        .st-key-seccion_principal_safara label[data-baseweb="radio"] {{
-            justify-content:center; margin:0 !important; min-width:0; padding-inline:4px !important;
-        }}
-        .st-key-seccion_principal_safara label[data-baseweb="radio"] > div:first-child {{ display:none; }}
-        .st-key-seccion_principal_safara label[data-baseweb="radio"] p {{
-            font-size:.74rem !important; text-align:center; white-space:normal; overflow-wrap:normal;
-        }}
-        .st-key-cabecera_safara [data-testid="stHorizontalBlock"] {{ flex-wrap:nowrap !important; gap:10px !important; }}
-        .st-key-cabecera_safara [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{
-            width:auto !important; min-width:0 !important;
-        }}
-        .st-key-cabecera_safara [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:first-child {{ flex:1 1 auto !important; }}
-        .st-key-cabecera_safara [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:last-child {{ flex:0 0 84px !important; }}
-        .st-key-cabecera_safara h3 {{ font-size:1rem !important; }}
         div[data-testid="stTabs"] div[role="tabpanel"] {{ padding:14px !important; }}
     }}
+    .safara-archivo {{ display:grid; gap:12px; margin:6px 0 12px; }}
+    .safara-archivo-fila {{ display:grid; grid-template-columns:3.2rem minmax(0,1fr); gap:9px; align-items:center; }}
+    .safara-archivo-anio {{ color:#fff0ea; font-weight:800; font-size:.96rem; }}
+    .safara-archivo-pista {{
+        display:flex; height:14px; border-radius:8px; overflow:hidden; background:#2b2328; width:100%;
+    }}
+    .safara-archivo-si {{ background:linear-gradient(90deg,#8b3152,#be6784); }}
+    .safara-archivo-no {{ background:#e1aa58; }}
+    .safara-archivo-recuento {{ color:#f0dce4; font-size:.72rem; padding-top:3px; }}
+    .safara-archivo-evento {{
+        border-bottom:1px solid #67475677; color:#f7ede8; padding:8px 1px; font-size:.86rem;
+    }}
+    .safara-archivo-estado {{ color:#e8a8bf; font-size:.73rem; }}
+    .safara-archivo-estado-anulada {{ color:#f1c478; }}
+
     .st-key-viernes_safara [data-testid="stVerticalBlockBorderWrapper"] {{
         background:#19171cbf; border-color:#674859; border-radius:13px;
     }}
@@ -3004,43 +2996,101 @@ def mostrar_puntuacion_safarers(usuario):
              f"{int(datos['actuaciones'])} bolos. Evolución por semana de confirmación.")
 
 
+@st.cache_data(ttl=600, show_spinner=False, max_entries=1)
+def cargar_archivo_actuaciones(_storage):
+  return _storage.leer_actuaciones_historicas()
+
+
+@st.fragment
+def mostrar_historico_actuaciones():
+  st.markdown("### Histórico de actuaciones")
+  storage = obtener_almacenamiento_google()
+  if not usar_almacenamiento_supabase(storage):
+    st.caption("El histórico estará disponible al conectar la base segura.")
+    return
+  try:
+    actuaciones = cargar_archivo_actuaciones(storage)
+  except SupabaseStorageOperationError:
+    st.caption("No se pudo consultar el histórico. Inténtalo más tarde.")
+    return
+  if not actuaciones:
+    st.caption("Todavía no hay actuaciones en el histórico.")
+    return
+
+  temporadas = {anio: [] for anio in (2024, 2025, 2026)}
+  for actuacion in actuaciones:
+    temporadas[actuacion["fecha"].year].append(actuacion)
+  maximo = max(1, *(len(registros) for registros in temporadas.values()))
+  barras = []
+  for anio, registros in temporadas.items():
+    confirmadas = sum(fila["estado"] == "CONFIRMADA" for fila in registros)
+    anuladas = len(registros) - confirmadas
+    etiqueta = f"{confirmadas} confirmadas · {anuladas} anuladas"
+    barras.append(
+        f'<div class="safara-archivo-fila"><span class="safara-archivo-anio">{anio}</span>'
+        '<div><div class="safara-archivo-pista" aria-hidden="true">'
+        f'<div class="safara-archivo-si" style="width:{100 * confirmadas / maximo:.2f}%"></div>'
+        f'<div class="safara-archivo-no" style="width:{100 * anuladas / maximo:.2f}%"></div>'
+        f'</div><div class="safara-archivo-recuento">{etiqueta}</div></div></div>'
+    )
+  st.markdown('<div class="safara-archivo">' + "".join(barras) + '</div>', unsafe_allow_html=True)
+
+  anio = st.radio("Temporada", tuple(reversed(temporadas)), horizontal=True, key="historico_temporada")
+  filtro = st.selectbox("Estado", ["Todas", "Confirmadas", "Anuladas"], key="historico_estado")
+  estado = {"Confirmadas": "CONFIRMADA", "Anuladas": "ANULADA"}.get(filtro)
+  visibles = [fila for fila in temporadas[anio] if estado is None or fila["estado"] == estado]
+  if not visibles:
+    st.caption("No hay actuaciones con ese estado en esta temporada.")
+    return
+  listado = []
+  for fila in visibles:
+    clase_estado = " safara-archivo-estado-anulada" if fila["estado"] == "ANULADA" else ""
+    listado.append(
+        f'<div class="safara-archivo-evento"><strong>{escapar_html(fila["evento"])}</strong><br>'
+        f'{fila["fecha"]:%d/%m/%Y} · <span class="safara-archivo-estado{clase_estado}">'
+        f'{fila["estado"].capitalize()}</span></div>'
+    )
+  st.markdown("".join(listado), unsafe_allow_html=True)
+
+
 st.session_state["_fase_semanal_dibujada"] = fase_semanal(datetime.datetime.now(ZoneInfo("Europe/Madrid")))
 
-with st.container(key="cabecera_safara"):
-  col_head_left, col_head_right = st.columns([3, 1])
-  with col_head_right:
-    if st.button("¡Me piro!", key="btn_logout_piro"):
-      cerrar_sesion_navegador()
-      st.session_state.mostrar_recuperacion = False
-      st.rerun()
-
-  src_avatar = (
-      url_recurso_visual(logo_fuego_file) if logo_fuego_file else None
-  )
-  fecha_hoy_str = obtener_fecha_espanol()
-
-  with col_head_left:
-    img_html = (
-        f'<img src="{src_avatar}" />'
-        if src_avatar
-        else '<span style="font-size:20px; color:#E74C3C; font-weight:800;">S</span>'
-    )
-    st.markdown(
-        f"""
-          <div style="display: flex; align-items: center; gap: 15px; padding: 5px 0;">
-              <div style="width: 50px; height: 50px; border-radius: 50%; background: #0D0D0D; border: 2px solid #E74C3C; display: flex; align-items: center; justify-content: center; overflow: hidden;">
-                  {img_html}
-              </div>
-              <div>
-                  <h3 style="margin: 0; font-size: 18px; color: #FFFFFF;">¡Hola, {escapar_html(usuario_actual)}!</h3>
-                  <p style="margin: 0; font-size: 12px; color: #AAAAAA;">{fecha_hoy_str}</p>
-              </div>
-          </div>
-      """,
-        unsafe_allow_html=True,
-    )
-
 mostrar_recordatorio_superior()
+
+col_head_left, col_head_right = st.columns([3, 1])
+with col_head_right:
+  st.markdown('<div class="btn-logout-discreto">', unsafe_allow_html=True)
+  if st.button("⏻ ¡Me pirooooo!", key="btn_logout_piro"):
+    cerrar_sesion_navegador()
+    st.session_state.mostrar_recuperacion = False
+    st.rerun()
+  st.markdown("</div>", unsafe_allow_html=True)
+
+src_avatar = (
+    url_recurso_visual(logo_fuego_file) if logo_fuego_file else None
+)
+fecha_hoy_str = obtener_fecha_espanol()
+
+with col_head_left:
+  img_html = (
+      f'<img src="{src_avatar}" />'
+      if src_avatar
+      else '<span style="font-size:20px; color:#E74C3C; font-weight:800;">S</span>'
+  )
+  st.markdown(
+      f"""
+        <div style="display: flex; align-items: center; gap: 15px; padding: 5px 0;">
+            <div style="width: 50px; height: 50px; border-radius: 50%; background: #0D0D0D; border: 2px solid #E74C3C; display: flex; align-items: center; justify-content: center; overflow: hidden;">
+                {img_html}
+            </div>
+            <div>
+                <h3 style="margin: 0; font-size: 18px; color: #FFFFFF;">¡Hola, {escapar_html(usuario_actual)}!</h3>
+                <p style="margin: 0; font-size: 12px; color: #AAAAAA;">{fecha_hoy_str}</p>
+            </div>
+        </div>
+    """,
+      unsafe_allow_html=True,
+  )
 
 st.markdown(
     f'<div class="frase-chapa-badge">"{random.choice(FRASES_SAFARA)}"</div>',
@@ -3085,19 +3135,17 @@ if seccion_activa == "Nuestras Movidas":
   ensayo_visible = resolver_ensayo_actual(ahora_semana, recordatorio=True)
   url_maps = UBICACIONES_ENSAYO.get(ensayo_visible["ubicacion_nombre"])
   abierta = ensayo_info["votacion_abierta"]
+  mostrar_cena = ensayo_info["ciclo_id"] == ensayo_visible["ciclo_id"]
   if not ensayo_info["plan_disponible"]:
     estado_semana = "La planificación se está actualizando."
   elif ensayo_info["pausado"]:
     estado_semana = ensayo_info["motivo_pausa"] or "Las encuestas están cerradas por pausa del ensayo."
   elif not abierta:
-    estado_semana = "Las dos encuestas se abren el lunes a las 08:00."
+    estado_semana = "Próxima votación de ensayo: lunes a las 08:00."
   else:
     estado_semana = ""
 
-  st.markdown("### El viernes en SAFARA")
   with st.container(key="viernes_safara"):
-    if estado_semana:
-      st.caption(estado_semana)
     with st.container(border=True):
       titulo_ensayo = "Ensayo de hoy" if ensayo_visible["fecha"] == ahora_semana.date() else "Próximo ensayo"
       st.markdown(f"#### {titulo_ensayo}")
@@ -3115,14 +3163,18 @@ if seccion_activa == "Nuestras Movidas":
         render_control_encuesta_en_vivo(
             "ensayo_proximo", usuario_actual, "encuesta_ensayo_actual"
         )
-    with st.container(border=True):
-      st.markdown("#### ¿Hoy se cena después del ensayo?")
-      if abierta:
-        render_control_encuesta_en_vivo(
-            "cena_proxima", usuario_actual, "encuesta_cena_actual"
-        )
-      else:
-        st.caption("Votación cerrada.")
+      elif estado_semana:
+        st.caption(estado_semana)
+    if mostrar_cena:
+      with st.container(border=True):
+        st.markdown("#### ¿Hoy se cena después del ensayo?")
+        if abierta:
+          render_control_encuesta_en_vivo(
+              "cena_proxima", usuario_actual, "encuesta_cena_actual"
+          )
+        else:
+          st.caption("Votación cerrada.")
+    mostrar_puntuacion_safarers(usuario_actual)
 
   if st.button("Consultar historial de ensayos", key="consultar_historial_ensayos"):
     historial_ensayos = sincronizar_historial_ensayos()
@@ -3264,9 +3316,6 @@ if seccion_activa == "Nuestras Movidas":
       else:
         st.error("Por favor, escribe un mensaje antes de enviar.")
 
-  st.divider()
-  mostrar_puntuacion_safarers(usuario_actual)
-
 # ==============================================================================
 # --- PESTAÑA 2: AGENDA & BOLOS (ENCUESTAS HORIZONTALES SIN REDIRECCIÓN) ------
 # ==============================================================================
@@ -3360,6 +3409,9 @@ if seccion_activa == "Agenda & Bolos":
         )
 
       st.markdown("---")
+
+  st.divider()
+  mostrar_historico_actuaciones()
 
 # --- PESTAÑA 3: CAJA & FINANZAS ---
 if seccion_activa == "Caja & Finanzas":

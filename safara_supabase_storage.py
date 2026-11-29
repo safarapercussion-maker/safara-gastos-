@@ -902,6 +902,16 @@ class SupabaseSafaraStorage:
 
         return [dict(row) for row in self._run(callback)]
 
+    def leer_actuaciones_historicas(self) -> list[dict[str, Any]]:
+        def callback(cursor):
+            cursor.execute(
+                """select fecha, evento, estado from safara.actuaciones_historicas
+                   where fecha >= date '2024-01-01' and fecha < date '2027-01-01'
+                   order by fecha desc, evento"""
+            )
+            return [dict(row) for row in cursor.fetchall()]
+        return self._run(callback)
+
     def crear_actuacion(self, data: dict[str, Any], usuario: str) -> dict[str, Any]:
         def callback(cursor):
             cursor.execute(

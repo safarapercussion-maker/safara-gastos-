@@ -52,6 +52,23 @@ class CicloEnsayosTests(unittest.TestCase):
         self.assertEqual(informacion_ensayo(apertura)["ciclo_id"], "2026-W49")
         self.assertTrue(informacion_ensayo(apertura)["votacion_abierta"])
 
+    def test_cena_visible_hasta_2130_y_desde_lunes_0800(self):
+        casos = [
+            (dt.datetime(2026, 11, 27, 19, 29, tzinfo=MADRID), True, True),
+            (dt.datetime(2026, 11, 27, 19, 30, tzinfo=MADRID), True, False),
+            (dt.datetime(2026, 11, 27, 21, 29, tzinfo=MADRID), True, False),
+            (dt.datetime(2026, 11, 27, 21, 30, tzinfo=MADRID), False, False),
+            (dt.datetime(2026, 11, 29, 14, 0, tzinfo=MADRID), False, False),
+            (dt.datetime(2026, 11, 30, 7, 59, tzinfo=MADRID), False, False),
+            (dt.datetime(2026, 11, 30, 8, 0, tzinfo=MADRID), True, True),
+        ]
+        for instante, visible, abierta in casos:
+            with self.subTest(instante=instante):
+                ensayo = informacion_ensayo(instante)
+                agenda = informacion_ensayo_visible(instante)
+                self.assertEqual(ensayo["ciclo_id"] == agenda["ciclo_id"], visible)
+                self.assertEqual(ensayo["votacion_abierta"], abierta)
+
     def test_quorum_exige_personas_repenike_y_caja(self):
         self.assertEqual(resultado_quorum(6, 1, 1), "CONFIRMADO")
         self.assertEqual(resultado_quorum(5, 1, 1), "NO_REALIZADO")

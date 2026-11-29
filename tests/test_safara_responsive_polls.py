@@ -49,7 +49,12 @@ class ResponsivePollsTests(unittest.TestCase):
         self.assertIn('"ensayo_proximo", usuario_actual, "encuesta_ensayo_actual"', APP_SOURCE)
         self.assertIn('encuesta_id in {"ensayo_proximo", "cena_proxima"}', APP_SOURCE)
         self.assertIn('ciclo_esperado != ciclo_target', APP_SOURCE)
-        self.assertIn('st.markdown("### El viernes en SAFARA")', APP_SOURCE)
+        bloque = APP_SOURCE.split('if mostrar_cena:', 1)[1].split(
+            'if st.button("Consultar historial de ensayos"', 1
+        )[0]
+        self.assertLess(bloque.index('¿Hoy se cena después del ensayo?'),
+                        bloque.index('mostrar_puntuacion_safarers(usuario_actual)'))
+        self.assertIn('mostrar_cena = ensayo_info["ciclo_id"] == ensayo_visible["ciclo_id"]', APP_SOURCE)
 
     def test_vote_upsert_resolves_user_inside_one_statement(self):
         vote_section = STORAGE_SOURCE.split('def guardar_voto', 1)[1].split(

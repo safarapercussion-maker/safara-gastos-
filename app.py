@@ -4,6 +4,7 @@ import html
 import os
 import random
 import re
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
@@ -173,25 +174,35 @@ def escapar_html(valor):
   return html.escape(str(valor or ""), quote=True)
 
 
-def render_logo_png(filename, width=210):
+def url_recurso_visual(filename):
+  if not filename:
+    return None
+  origen = os.path.basename(filename).lower()
+  estatico = {
+      "img_0753.jpeg": "safara-fondo.jpeg",
+      "logo delante png.png": "safara-logo.png",
+  }.get(origen)
+  if origen.startswith("logo detra"):
+    estatico = "safara-fuego.png"
+  if estatico and st.get_option("server.enableStaticServing"):
+    ruta = os.path.join(os.path.dirname(__file__), "static", estatico)
+    if os.path.isfile(ruta):
+      return f"app/static/{estatico}"
   encoded, mime = cargar_recurso_visual(filename)
-  if encoded:
-    try:
-      return f"""
+  return f"data:{mime};base64,{encoded}" if encoded else None
+
+
+def render_logo_png(filename, width=210):
+  src = url_recurso_visual(filename)
+  if not src:
+    return None
+  return f"""
                 <div class="sparta-logo-container">
                     <div class="sparta-circle-logo">
-                        <img src="data:{mime};base64,{encoded}" width="{width}" />
+                        <img src="{src}" width="{width}" />
                     </div>
                 </div>
             """
-    except Exception:
-      return None
-  return None
-
-
-def render_logo_inline_b64(filename):
-  encoded, mime = cargar_recurso_visual(filename)
-  return f"data:{mime};base64,{encoded}" if encoded else None
 
 
 @st.cache_data(show_spinner=False)
@@ -227,15 +238,15 @@ def buscar_logo_delante():
 # --- ESTILOS CSS INTACTOS ---
 logo_fuego_file = buscar_logo_fuego()
 logo_delante_file = buscar_logo_delante()
-logo_b64_inline = render_logo_inline_b64(logo_fuego_file) or ""
+logo_b64_inline = url_recurso_visual(logo_fuego_file) or ""
 
-bg_b64, _ = cargar_recurso_visual("IMG_0753.jpeg")
+fondo_url = url_recurso_visual("IMG_0753.jpeg")
 
 bg_css_login = (
     f"background: linear-gradient(rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0.88)),"
-    f" url('data:image/jpeg;base64,{bg_b64}'); background-size: cover;"
+    f" url('{fondo_url}'); background-size: cover;"
     " background-position: center; background-attachment: fixed;"
-    if bg_b64
+    if fondo_url
     else "background-color: #050505;"
 )
 
@@ -645,38 +656,32 @@ st.markdown(
         line-height: 1.15 !important;
         text-align: center !important;
     }}
-    div[class*="st-key-vote_positive_selected_"] button {{
-        background: transparent !important;
-        border: 0 !important;
-        box-shadow: none !important;
+    div[class*="st-key-vote_control_"]:has([data-safara-vote="SI"]) div[class*="st-key-vote_positive_"] button,
+    div[class*="st-key-vote_control_"]:has([data-safara-vote="NO"]) div[class*="st-key-vote_negative_"] button {{
         opacity: 1 !important;
         transform: none !important;
     }}
-    div[class*="st-key-vote_negative_selected_"] button {{
-        background: transparent !important;
-        border: 0 !important;
-        box-shadow: none !important;
-        opacity: 1 !important;
-        transform: none !important;
-    }}
-    div[class*="st-key-vote_positive_selected_"] button::before {{
-        filter: drop-shadow(0 0 9px #39FF14) drop-shadow(0 0 18px rgba(57, 255, 20, 0.9)) !important;
+    div[class*="st-key-vote_control_"]:has([data-safara-vote="SI"]) div[class*="st-key-vote_positive_"] button::before,
+    div[class*="st-key-vote_control_"]:has([data-safara-vote="NO"]) div[class*="st-key-vote_negative_"] button::before {{
+        filter: drop-shadow(0 0 9px currentColor) drop-shadow(0 0 12px currentColor) !important;
         transform: translateX(-50%) translateY(-3px) scale(1.08) !important;
     }}
-    div[class*="st-key-vote_negative_selected_"] button::before {{
-        filter: drop-shadow(0 0 9px #FF1744) drop-shadow(0 0 18px rgba(255, 23, 68, 0.9)) !important;
-        transform: translateX(-50%) translateY(-3px) scale(1.08) !important;
+    div[class*="st-key-vote_control_"]:has([data-safara-vote="SI"]) div[class*="st-key-vote_positive_"] button p,
+    div[class*="st-key-vote_control_"]:has([data-safara-vote="NO"]) div[class*="st-key-vote_negative_"] button p {{
+        text-shadow: 0 0 8px currentColor !important;
     }}
-    div[class*="st-key-vote_positive_selected_"] button p {{
-        text-shadow: 0 0 8px rgba(57, 255, 20, 0.9) !important;
+    .safara-vote-feedback {{
+        min-height: 1.25rem;
+        margin: 0;
+        font-size: 0.8rem;
+        color: #c8efbb;
     }}
-    div[class*="st-key-vote_negative_selected_"] button p {{
-        text-shadow: 0 0 8px rgba(255, 23, 68, 0.9) !important;
-    }}
-    div[class*="st-key-vote_positive_"] button:hover,
-    div[class*="st-key-vote_negative_"] button:hover {{
-        opacity: 1 !important;
-        transform: scale(1.06) !important;
+    .safara-vote-feedback[data-error="true"] {{ color: #ffb2b0; }}
+    @media (hover: hover) and (pointer: fine) {{
+        div[class*="st-key-vote_positive_"] button:hover,
+        div[class*="st-key-vote_negative_"] button:hover {{
+            opacity: 1 !important;
+        }}
     }}
     @media (max-width: 560px) {{
         div[class*="st-key-vote_positive_"] button,
@@ -1099,6 +1104,7 @@ def reiniciar_estado_si_cambia_backend():
 
   for clave in (
       "votos_historial",
+      "_ultima_lectura_votos",
       "actuaciones",
       "confesionario_mensajes",
       "gastos",
@@ -1224,13 +1230,26 @@ def registrar_auditoria(evento, usuario="", detalle=""):
   registrar_auditoria_en_segundo_plano(evento, usuario, detalle)
 
 
-@st.cache_data(ttl=15, show_spinner=False, max_entries=1)
-def cargar_votos_remotos(_storage):
-  """Comparte durante unos segundos la lectura de encuestas entre sesiones.
+VOTE_COLUMNS = ["encuesta_id", "ciclo_id", "usuario_id", "respuesta", "actualizado_en"]
+VOTE_COALESCE_SECONDS = 1
 
-  Cada voto sigue confirmándose directamente en Supabase. Esta caché solo evita
-  que cada clic y cada persona repitan la misma lectura completa de resultados.
-  """
+
+def ciclos_semanales_de_voto():
+  return informacion_ensayo()["ciclo_id"], obtener_ciclo_semanal_actual()
+
+
+def ciclo_de_encuesta(encuesta_id):
+  if str(encuesta_id).startswith("bolo_"):
+    return "BOLO_PERMANENTE"
+  ciclo_ensayo, ciclo_cena = ciclos_semanales_de_voto()
+  return ciclo_ensayo if encuesta_id == "ensayo_proximo" else ciclo_cena
+
+
+@st.cache_data(ttl=15, show_spinner=False, max_entries=1)
+def cargar_votos_remotos(_storage, ciclo_ensayo, ciclo_cena):
+  """Comparte los votos de los ciclos visibles entre sesiones."""
+  if usar_almacenamiento_supabase(_storage):
+    return _storage.leer_votos_visibles(ciclo_ensayo, ciclo_cena)
   return _storage.read_records("Votos")
 
 
@@ -1251,18 +1270,24 @@ def cargar_puntuacion_asistencia_remota(_storage):
 
 
 def recargar_votos_sin_bloquear():
-  """Actualiza la copia visual de votos sin consultar Google ni bloquear la UI."""
+  """Los fragmentos de una misma página comparten la última lectura válida."""
+  ciclos = ciclos_semanales_de_voto()
+  ultima_lectura = st.session_state.get("_ultima_lectura_votos")
+  if ultima_lectura and ultima_lectura[0] == ciclos:
+    if time.monotonic() - ultima_lectura[1] < VOTE_COALESCE_SECONDS:
+      return ultima_lectura[2]
+
   storage = obtener_almacenamiento_google() if usar_almacenamiento_google() else None
   if not storage:
     return False
   try:
-    st.session_state.votos_historial = pd.DataFrame(
-        cargar_votos_remotos(storage),
-        columns=["encuesta_id", "ciclo_id", "usuario_id", "respuesta", "actualizado_en"],
-    )
-    return True
+    registros = cargar_votos_remotos(storage, *ciclos)
   except (StorageOperationError, SupabaseStorageOperationError):
+    st.session_state["_ultima_lectura_votos"] = (ciclos, time.monotonic(), False)
     return False
+  st.session_state.votos_historial = pd.DataFrame(registros, columns=VOTE_COLUMNS)
+  st.session_state["_ultima_lectura_votos"] = (ciclos, time.monotonic(), True)
+  return True
 
 
 def invalidar_votos_compartidos():
@@ -1280,40 +1305,14 @@ if (
     and usuario_autenticado_en_sesion()
     and st.session_state.get("seccion_principal_safara") in {"Nuestras Movidas", "Agenda & Bolos"}
 ):
-  storage = obtener_almacenamiento_google() if usar_almacenamiento_google() else None
-  if storage:
-    try:
-      st.session_state.votos_historial = pd.DataFrame(
-          cargar_votos_remotos(storage),
-          columns=["encuesta_id", "ciclo_id", "usuario_id", "respuesta", "actualizado_en"],
-      )
-    except (StorageOperationError, SupabaseStorageOperationError):
-      st.session_state.votos_historial = pd.DataFrame(
-          columns=["encuesta_id", "ciclo_id", "usuario_id", "respuesta", "actualizado_en"]
-      )
-  elif os.path.exists(VOTOS_PERSIST_FILE) and not usar_almacenamiento_google():
+  st.session_state.votos_historial = pd.DataFrame(columns=VOTE_COLUMNS)
+  if usar_almacenamiento_google():
+    recargar_votos_sin_bloquear()
+  elif os.path.exists(VOTOS_PERSIST_FILE):
     try:
       st.session_state.votos_historial = pd.read_excel(VOTOS_PERSIST_FILE)
-    except:
-      st.session_state.votos_historial = pd.DataFrame(
-          columns=[
-              "encuesta_id",
-              "ciclo_id",
-              "usuario_id",
-              "respuesta",
-              "actualizado_en",
-          ]
-      )
-  else:
-    st.session_state.votos_historial = pd.DataFrame(
-        columns=[
-            "encuesta_id",
-            "ciclo_id",
-            "usuario_id",
-            "respuesta",
-            "actualizado_en",
-        ]
-    )
+    except (OSError, ValueError):
+      pass
 
 
 def guardar_votos_persistentes():
@@ -1499,73 +1498,70 @@ def registrar_voto_en_sheets_cloud(encuesta_id, usuario_id, respuesta):
 
 
 def registrar_voto_backend(encuesta_id, usuario_id, respuesta):
-  global ciclo_actual
-  if str(encuesta_id) == "ensayo_proximo":
+  """Confirma el voto y actualiza la vista de la sesión tras guardarlo."""
+  if encuesta_id == "ensayo_proximo":
     ensayo = resolver_ensayo_actual()
     if ensayo.get("pausado"):
-      st.warning("Esta semana está marcada como pausa de ensayo.")
-      return False
+      return "Esta semana está marcada como pausa de ensayo."
     if not ensayo["votacion_abierta"]:
-      st.warning("La encuesta de ensayo ya está cerrada. El resultado queda guardado en el historial.")
-      return False
-  ahora_str = datetime.datetime.now(ZoneInfo("Europe/Madrid")).strftime(
-      "%Y-%m-%d %H:%M:%S"
-  )
-  df = st.session_state.votos_historial
-  votos_anteriores = df.copy(deep=True)
+      return "La encuesta de ensayo ya está cerrada. El resultado queda guardado en el historial."
 
-  ciclo_target = (
-      "BOLO_PERMANENTE" if str(encuesta_id).startswith("bolo_")
-      else informacion_ensayo()["ciclo_id"] if str(encuesta_id) == "ensayo_proximo"
-      else ciclo_actual
-  )
-
+  ciclo_target = ciclo_de_encuesta(encuesta_id)
   storage = obtener_almacenamiento_google() if usar_almacenamiento_google() else None
-  if usar_almacenamiento_supabase(storage):
+  usar_supabase = usar_almacenamiento_supabase(storage)
+  if usar_supabase:
     try:
-      storage.guardar_voto(str(encuesta_id), str(ciclo_target), str(usuario_id), str(respuesta))
-      invalidar_votos_compartidos()
+      storage.guardar_voto(str(encuesta_id), str(ciclo_target), str(usuario_id), respuesta)
     except SupabaseStorageOperationError:
-      st.error("No se ha podido guardar tu respuesta. Inténtalo de nuevo.")
-      return False
+      return "No se ha podido guardar tu respuesta. Inténtalo de nuevo."
 
+  df = st.session_state.get("votos_historial")
+  if df is None:
+    df = pd.DataFrame(columns=VOTE_COLUMNS)
+  votos_anteriores = df.copy(deep=True) if not usar_supabase else None
   cond = (
       (df["encuesta_id"] == str(encuesta_id))
       & (df["ciclo_id"] == str(ciclo_target))
       & (df["usuario_id"] == str(usuario_id))
   )
-
-  if df[cond].empty:
-    nuevo_reg = {
+  ahora_str = datetime.datetime.now(ZoneInfo("Europe/Madrid")).strftime(
+      "%Y-%m-%d %H:%M:%S"
+  )
+  if cond.any():
+    df.loc[cond, "respuesta"] = respuesta
+    df.loc[cond, "actualizado_en"] = ahora_str
+  else:
+    nuevo_reg = pd.DataFrame([{
         "encuesta_id": str(encuesta_id),
         "ciclo_id": str(ciclo_target),
         "usuario_id": str(usuario_id),
-        "respuesta": str(respuesta),
+        "respuesta": respuesta,
         "actualizado_en": ahora_str,
-    }
-    st.session_state.votos_historial = pd.concat(
-        [df, pd.DataFrame([nuevo_reg])], ignore_index=True
-    )
-  else:
-    st.session_state.votos_historial.loc[cond, "respuesta"] = str(respuesta)
-    st.session_state.votos_historial.loc[cond, "actualizado_en"] = ahora_str
+    }])
+    df = pd.concat([df, nuevo_reg], ignore_index=True)
+  st.session_state.votos_historial = df
 
-  if not guardar_votos_persistentes():
+  if not usar_supabase and not guardar_votos_persistentes():
     st.session_state.votos_historial = votos_anteriores
-    return False
+    return "No se ha podido guardar tu respuesta. Inténtalo de nuevo."
+  invalidar_votos_compartidos()
   registrar_voto_en_sheets_cloud(encuesta_id, usuario_id, respuesta)
   registrar_auditoria("voto_actualizado", usuario_id, encuesta_id)
   actualizar_informes_y_copias_en_segundo_plano()
-  return True
+  return None
+
+
+def procesar_voto_encuesta(encuesta_id, usuario_id, clave, respuesta):
+  if st.session_state.get("usuario_autenticado") != usuario_id:
+    return
+  error = registrar_voto_backend(encuesta_id, usuario_id, respuesta)
+  st.session_state[f"_resultado_voto_{clave}"] = (
+      (error, True) if error else ("Respuesta guardada.", False)
+  )
 
 
 def obtener_voto_usuario(encuesta_id, usuario_id):
-  global ciclo_actual
-  ciclo_target = (
-      "BOLO_PERMANENTE" if str(encuesta_id).startswith("bolo_")
-      else informacion_ensayo()["ciclo_id"] if str(encuesta_id) == "ensayo_proximo"
-      else ciclo_actual
-  )
+  ciclo_target = ciclo_de_encuesta(encuesta_id)
   df = st.session_state.get(
       "votos_historial",
       pd.DataFrame(columns=["encuesta_id", "ciclo_id", "usuario_id", "respuesta", "actualizado_en"]),
@@ -1583,12 +1579,7 @@ def obtener_voto_usuario(encuesta_id, usuario_id):
 
 
 def obtener_todos_votos_encuesta(encuesta_id):
-  global ciclo_actual
-  ciclo_target = (
-      "BOLO_PERMANENTE" if str(encuesta_id).startswith("bolo_")
-      else informacion_ensayo()["ciclo_id"] if str(encuesta_id) == "ensayo_proximo"
-      else ciclo_actual
-  )
+  ciclo_target = ciclo_de_encuesta(encuesta_id)
   # Un retorno externo (OAuth) puede reconstruir la sesión en un rerun. Este
   # acceso defensivo garantiza que una encuesta vacía nunca derribe el panel.
   df = st.session_state.get(
@@ -1624,43 +1615,37 @@ def mostrar_confirmados_por_instrumento(confirmados):
 
 @st.fragment(run_every="15s")
 def render_control_encuesta_en_vivo(encuesta_id, usuario_id, clave):
-  """Dos logos táctiles reales para votar, sin controles duplicados."""
-  recargar_votos_sin_bloquear()
-  mensaje_guardado = st.session_state.pop(f"_{clave}_guardado", "")
-  if mensaje_guardado:
-    st.success(mensaje_guardado)
+  """Mantiene los controles táctiles y su posición al actualizar la selección."""
+  resultado = st.session_state.pop(f"_resultado_voto_{clave}", None)
+  if resultado is None:
+    recargar_votos_sin_bloquear()
   respuesta_actual = obtener_voto_usuario(encuesta_id, usuario_id)
-  clave_si = (
-      f"vote_positive_selected_{clave}"
-      if respuesta_actual == "SI"
-      else f"vote_positive_{clave}"
-  )
-  clave_no = (
-      f"vote_negative_selected_{clave}"
-      if respuesta_actual == "NO"
-      else f"vote_negative_{clave}"
-  )
-  voto_si, voto_no = st.columns(2)
-  with voto_si:
-    if st.button(
+  respuesta_visual = respuesta_actual if respuesta_actual in {"SI", "NO"} else ""
+  mensaje, hubo_error = resultado or ("", False)
+  with st.container(key=f"vote_control_{clave}"):
+    voto_si, voto_no = st.columns(2)
+    voto_si.button(
         "A tope, se le da",
-        key=clave_si,
+        key=f"vote_positive_{clave}",
         type="secondary",
         use_container_width=False,
-    ):
-      if registrar_voto_backend(encuesta_id, usuario_id, "SI"):
-        st.session_state[f"_{clave}_guardado"] = "Respuesta guardada."
-        st.rerun(scope="fragment")
-  with voto_no:
-    if st.button(
+        on_click=procesar_voto_encuesta,
+        args=(encuesta_id, usuario_id, clave, "SI"),
+    )
+    voto_no.button(
         "No puedo, tengo lío",
-        key=clave_no,
+        key=f"vote_negative_{clave}",
         type="secondary",
         use_container_width=False,
-    ):
-      if registrar_voto_backend(encuesta_id, usuario_id, "NO"):
-        st.session_state[f"_{clave}_guardado"] = "Respuesta guardada."
-        st.rerun(scope="fragment")
+        on_click=procesar_voto_encuesta,
+        args=(encuesta_id, usuario_id, clave, "NO"),
+    )
+    st.markdown(
+        f'<p class="safara-vote-feedback" role="status" '
+        f'data-safara-vote="{respuesta_visual}" data-error="{str(hubo_error).lower()}">'
+        f'{escapar_html(mensaje)}</p>',
+        unsafe_allow_html=True,
+    )
 
   df_votos = obtener_todos_votos_encuesta(encuesta_id)
   confirmados = (
@@ -2943,7 +2928,7 @@ with col_head_right:
   st.markdown("</div>", unsafe_allow_html=True)
 
 src_avatar = (
-    render_logo_inline_b64(logo_fuego_file) if logo_fuego_file else None
+    url_recurso_visual(logo_fuego_file) if logo_fuego_file else None
 )
 fecha_hoy_str = obtener_fecha_espanol()
 

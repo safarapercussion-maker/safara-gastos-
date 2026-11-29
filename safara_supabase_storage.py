@@ -528,6 +528,24 @@ class SupabaseSafaraStorage:
             )
         self._run(callback)
 
+    def leer_votos_visibles(self, ciclo_ensayo: str, ciclo_cena: str) -> list[dict[str, Any]]:
+        """Carga las encuestas semanales actuales y los bolos consultables."""
+        def callback(cursor):
+            cursor.execute(
+                """select v.encuesta_id, v.ciclo_id, u.nombre as usuario_id,
+                          v.respuesta, v.actualizado_en
+                   from safara.votos v join safara.usuarios u on u.id = v.usuario_id
+                   where (v.encuesta_id = 'ensayo_proximo' and v.ciclo_id = %s)
+                      or (v.encuesta_id = 'cena_proxima' and v.ciclo_id = %s)
+                      or v.ciclo_id = 'BOLO_PERMANENTE'""",
+                (ciclo_ensayo, ciclo_cena),
+            )
+            return [
+                {**row, "actualizado_en": row["actualizado_en"].isoformat()}
+                for row in cursor.fetchall()
+            ]
+        return self._run(callback)
+
     def guardar_voto(self, encuesta_id: str, ciclo_id: str, usuario: str, respuesta: str) -> None:
         def callback(cursor):
             cursor.execute(

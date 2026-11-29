@@ -15,9 +15,15 @@ class ResponsivePollsTests(unittest.TestCase):
 
     def test_poll_control_refreshes_independently(self):
         self.assertIn('@st.fragment(run_every="15s")', APP_SOURCE)
-        self.assertIn('def render_control_encuesta_en_vivo', APP_SOURCE)
-        self.assertIn('recargar_votos_sin_bloquear()', APP_SOURCE)
-        self.assertIn('st.rerun(scope="fragment")', APP_SOURCE)
+        control = APP_SOURCE.split('def render_control_encuesta_en_vivo', 1)[1].split(
+            'def sincronizar_historial_ensayos', 1
+        )[0]
+        self.assertIn('recargar_votos_sin_bloquear()', control)
+        self.assertIn('key=f"vote_positive_{clave}"', control)
+        self.assertIn('key=f"vote_negative_{clave}"', control)
+        self.assertEqual(control.count('on_click=procesar_voto_encuesta'), 2)
+        self.assertNotIn('st.rerun(', control)
+        self.assertNotIn('_selected_', control)
 
     def test_balance_adjustment_does_not_reload_administration(self):
         self.assertIn('@st.fragment\ndef render_ajuste_saldo_rapido', APP_SOURCE)

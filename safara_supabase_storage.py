@@ -13,6 +13,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from safara_ensayos import UBICACION_BARA, UBICACION_ZIZUR
 from safara_security import verify_invitation_code
 
 
@@ -295,7 +296,7 @@ class SupabaseSafaraStorage:
                 return False
 
             if target["rol"] == "admin" and nuevo_rol == "usuario":
-                cursor.execute("select count(*) as total from safara.usuarios and rol='admin'")
+                cursor.execute("select count(*) as total from safara.usuarios where activo and rol='admin'")
                 if cursor.fetchone()["total"] <= 1:
                     raise SupabaseStorageOperationError("No se puede retirar a la última persona administradora.")
 
@@ -580,6 +581,33 @@ class SupabaseSafaraStorage:
                 raise SupabaseStorageOperationError("La persona usuaria ya no está activa.")
         self._run(callback)
 
+    @staticmethod
+    def _sede_siguiente(ultima: str, predeterminada: str) -> str:
+        if ultima == UBICACION_ZIZUR:
+            return UBICACION_BARA
+        if ultima == UBICACION_BARA:
+            return UBICACION_ZIZUR
+        return predeterminada
+
+    def prever_plan_ensayo(
+        self, ciclo_id: str, lunes: dt.date, ubicacion_predeterminada: str
+    ) -> dict[str, Any]:
+        """Consulta la próxima sede sin reservar ni alterar la alternancia."""
+        def callback(cursor):
+            cursor.execute(
+                """select ciclo_id, ubicacion, estado, motivo_pausa
+                   from safara.ensayos_planificacion
+                   where ciclo_id=%s or (lunes < %s and estado='ACTIVO')
+                   order by (ciclo_id=%s) desc, lunes desc limit 1""",
+                (ciclo_id, lunes, ciclo_id),
+            )
+            fila = cursor.fetchone()
+            if fila and fila["ciclo_id"] == ciclo_id:
+                return dict(fila)
+            sede = self._sede_siguiente(str(fila["ubicacion"]) if fila else "", ubicacion_predeterminada)
+            return {"ubicacion": sede, "estado": "ACTIVO", "motivo_pausa": ""}
+        return self._run(callback)
+
     def obtener_o_crear_plan_ensayo(
         self, ciclo_id: str, lunes: dt.date, ubicacion_predeterminada: str
     ) -> dict[str, Any]:
@@ -603,11 +631,7 @@ class SupabaseSafaraStorage:
             anterior = cursor.fetchone()
             ubicacion = ubicacion_predeterminada
             if anterior:
-                ultima = str(anterior.get("ubicacion") or "")
-                if ultima == "Gaztetxe de Zizur":
-                    ubicacion = "Baragazte (Barañain)"
-                elif ultima == "Baragazte (Barañain)":
-                    ubicacion = "Gaztetxe de Zizur"
+                ubicacion = self._sede_siguiente(str(anterior.get("ubicacion") or ""), ubicacion)
             cursor.execute(
                 """insert into safara.ensayos_planificacion
                    (ciclo_id, lunes, ubicacion) values (%s, %s, %s)
@@ -838,7 +862,9 @@ class SupabaseSafaraStorage:
 
         def callback(cursor):
             cursor.execute(
-                """with configuracion as (
+                """with semana as (
+                       select date_trunc('week', now() at time zone 'Europe/Madrid')::date as lunes
+                   ), configuracion as (
                        select activada_en
                        from safara.puntuacion_asistencia_configuracion
                        where clave = 'votos_confirmados_desde'
@@ -848,27 +874,41 @@ class SupabaseSafaraStorage:
                                 where v.encuesta_id = 'ensayo_proximo'
                               )::integer as ensayos,
                               count(*) filter (
-                                where v.encuesta_id like 'bolo_%'
+                                where starts_with(v.encuesta_id, 'bolo_')
                               )::integer as actuaciones,
                               (count(*) filter (
                                 where v.encuesta_id = 'ensayo_proximo'
                               ) + 2 * count(*) filter (
-                                where v.encuesta_id like 'bolo_%'
-                              ))::integer as puntos
+                                where starts_with(v.encuesta_id, 'bolo_')
+                              ))::integer as puntos,
+                              sum(case when v.encuesta_id = 'ensayo_proximo' then 1 else 2 end)
+                                filter (where a.dia >= s.lunes and a.dia < s.lunes + 7)::integer as semana_actual,
+                              sum(case when v.encuesta_id = 'ensayo_proximo' then 1 else 2 end)
+                                filter (where a.dia >= s.lunes - 7 and a.dia < s.lunes)::integer as semana_1,
+                              sum(case when v.encuesta_id = 'ensayo_proximo' then 1 else 2 end)
+                                filter (where a.dia >= s.lunes - 14 and a.dia < s.lunes - 7)::integer as semana_2,
+                              sum(case when v.encuesta_id = 'ensayo_proximo' then 1 else 2 end)
+                                filter (where a.dia >= s.lunes - 21 and a.dia < s.lunes - 14)::integer as semana_3
                        from safara.votos v
                        cross join configuracion c
+                       cross join semana s
+                       cross join lateral (
+                           select (v.actualizado_en at time zone 'Europe/Madrid')::date as dia
+                       ) a
                        where v.respuesta = 'SI'
                          and v.actualizado_en >= c.activada_en
                          and (
                            v.encuesta_id = 'ensayo_proximo'
-                           or v.encuesta_id like 'bolo_%'
+                           or starts_with(v.encuesta_id, 'bolo_')
                          )
                        group by v.usuario_id
                    )
                    select u.nombre,
                           coalesce(p.ensayos, 0)::integer as ensayos,
                           coalesce(p.actuaciones, 0)::integer as actuaciones,
-                          coalesce(p.puntos, 0)::integer as puntos
+                          coalesce(p.puntos, 0)::integer as puntos,
+                          array[coalesce(p.semana_3, 0), coalesce(p.semana_2, 0),
+                                coalesce(p.semana_1, 0), coalesce(p.semana_actual, 0)] as semanas
                    from safara.usuarios u
                    left join puntuacion p on p.usuario_id = u.id
                    where u.activo
@@ -879,6 +919,16 @@ class SupabaseSafaraStorage:
             return list(cursor.fetchall())
 
         return [dict(row) for row in self._run(callback)]
+
+    def leer_actuaciones_historicas(self) -> list[dict[str, Any]]:
+        def callback(cursor):
+            cursor.execute(
+                """select fecha, evento, estado from safara.actuaciones_historicas
+                   where fecha >= date '2024-01-01' and fecha < date '2027-01-01'
+                   order by fecha desc, evento"""
+            )
+            return [dict(row) for row in cursor.fetchall()]
+        return self._run(callback)
 
     def crear_actuacion(self, data: dict[str, Any], usuario: str) -> dict[str, Any]:
         def callback(cursor):

@@ -508,42 +508,40 @@ st.markdown(
     .instrument-item strong {{ color: #DCE4EE; font-weight: 600; }}
     .instrument-item b {{ color: #8BCF9A; font-weight: 700; }}
     .instrument-item-empty, .instrument-item-empty strong {{ color: #AAB5C2; }}
+    .safara-redes-titulo {{
+        color:#ffb8ad !important; font-family:'Cinzel',Georgia,serif !important;
+        font-size:clamp(1rem,4vw,1.35rem) !important; letter-spacing:.045em; margin:0 !important;
+    }}
     .safara-web-card {{
-        display: block;
-        background: linear-gradient(115deg, #321513, #161A22);
-        border: 2px solid #FF6659;
-        border-radius: 14px;
-        color: #E8EDF4 !important;
-        margin: 14px 0;
-        padding: 16px;
-        text-align: center;
-        text-decoration: none !important;
-        box-shadow: 0 5px 18px rgba(0,0,0,.35);
+        display:grid; gap:4px; text-align:center; text-decoration:none !important;
+        padding:clamp(17px,4vw,30px) 12px; border:1px solid #ad5366;
+        border-top:2px solid #ff776a; border-radius:14px;
+        background:radial-gradient(ellipse at 18% 0%, #662237, transparent 72%),
+                   linear-gradient(115deg,#371320,#171a22);
+        box-shadow:0 8px 24px #0006;
     }}
     .safara-web-card strong {{
-        display: block;
-        color: #FFF4F2;
-        font-size: 1.12rem;
-        overflow-wrap: anywhere;
+        color:#fff3ed; font-family:'Cinzel',Georgia,serif !important;
+        font-size:clamp(1.27rem,5vw,2.4rem); letter-spacing:.055em; line-height:1.15;
     }}
-    .safara-web-card span {{ color: #D7DFE9; font-size: .84rem; }}
+    .safara-web-card span {{ color:#e0d6dc; font-size:.8rem; }}
+    .safara-web-card .safara-web-dominio {{
+        color:#ffc7b8; font-size:.84rem; font-weight:800; margin-top:5px;
+    }}
+    .safara-social-grid {{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }}
     .safara-social-card {{
-        display: block;
-        background: #151A22;
-        border: 1px solid #A6504A;
-        border-radius: 12px;
-        overflow: hidden;
-        text-align: center;
-        text-decoration: none !important;
+        display:block; background:#171219; border:1px solid #824750; border-radius:12px;
+        overflow:hidden; text-align:center; text-decoration:none !important;
     }}
-    .safara-social-card img {{
-        display: block;
-        width: 100%;
-        height: 145px;
-        object-fit: cover;
+    .safara-social-card img {{ display:block; width:100%; aspect-ratio:16 / 9; object-fit:cover; }}
+    .safara-social-card strong {{
+        display:block; color:#fff1ec; background:#251a24; padding:8px 4px;
+        font-size:clamp(.7rem,3.6vw,1rem); letter-spacing:.02em;
     }}
-    .safara-social-card strong {{ display: block; color: #E8EDF4; padding: 9px 5px 2px; }}
-    .safara-social-card span {{ display: block; color: #D7DFE9; font-size: .8rem; padding: 0 5px 12px; }}
+    .safara-web-card:hover, .safara-social-card:hover {{ border-color:#ff8e80; }}
+    .safara-web-card:focus-visible, .safara-social-card:focus-visible {{
+        outline:2px solid #ffc7b8; outline-offset:3px;
+    }}
 
     div[data-baseweb="select"] > div {{
         background-color: #121212 !important;
@@ -597,17 +595,27 @@ st.markdown(
         box-shadow: 0 2px 8px rgba(176, 30, 16, 0.3) !important;
     }}
 
-    .btn-logout-discreto button {{
-        background: rgba(18, 18, 18, 0.8) !important;
-        color: #E74C3C !important;
-        border: 1px solid rgba(231, 76, 60, 0.4) !important;
-        border-radius: 10px !important;
-        font-size: 0.72rem !important;
-        font-weight: 700 !important;
-        padding: 5px 10px !important;
-        width: auto !important;
-        box-shadow: none !important;
+    .st-key-btn_logout_piro {{ align-self:flex-end; margin-inline-start:auto; }}
+    .st-key-btn_logout_piro button {{
+        background:#191318cf !important; border:1px solid #89515e !important;
+        border-radius:8px !important; padding:0 10px !important; width:auto !important;
+        min-height:44px !important; margin:0 !important; box-shadow:none !important;
+        text-transform:none !important; letter-spacing:0 !important;
     }}
+    .st-key-btn_logout_piro button p {{
+        color:#e9cfd7 !important; font-size:.76rem !important; white-space:nowrap;
+    }}
+    .st-key-btn_logout_piro button:hover {{ background:#442431 !important; border-color:#fa9e9b !important; }}
+    .safara-cabecera {{ display:flex; align-items:center; gap:14px; min-width:0; }}
+    .safara-cabecera-logo {{
+        width:clamp(62px,16vw,86px); aspect-ratio:1; flex:none; overflow:hidden;
+        display:grid; place-items:center; border-radius:50%; padding:6px;
+        background:radial-gradient(circle at 50% 33%,#5b2232,#130b10 74%);
+        border:2px solid #f37d6e; box-shadow:inset 0 2px 5px #ff9a793d,0 4px 0 #712834,0 0 19px #e34b4c66;
+    }}
+    .safara-cabecera-logo img {{ width:100%; height:100%; object-fit:contain; filter:brightness(1.35) saturate(1.15); }}
+    .safara-cabecera h3 {{ margin:0 !important; padding:0 !important; color:#fff4ef !important; overflow-wrap:anywhere; font-size:clamp(.98rem,4.3vw,1.25rem) !important; }}
+    .safara-cabecera p {{ margin:3px 0 0 !important; color:#d7cbd1 !important; font-size:.8rem; }}
 
     /* Una única acción real por voto: logo + frase, sin recuadros ni botones
        adicionales. Se mantienen en una sola fila incluso en móvil. */
@@ -810,15 +818,57 @@ st.markdown(
 
     .st-key-recordatorio_safara button {{
         justify-content:start !important; min-height:46px !important; margin:0 !important;
-        padding:8px 12px !important; border:1px solid #946071 !important;
-        border-radius:12px !important; background:#282027 !important; box-shadow:none !important;
-        text-transform:none !important; letter-spacing:0 !important;
+        padding:8px 12px !important; border:1px solid #a96576 !important;
+        border-radius:10px !important; background:linear-gradient(100deg,#552137,#231a24) !important;
+        box-shadow:none !important; text-transform:none !important; letter-spacing:0 !important;
+        overflow:hidden;
     }}
     .st-key-recordatorio_safara button p {{
-        color:#fff2e9 !important; text-align:left !important; line-height:1.2;
-        display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+        color:#fff2e9 !important; text-align:left !important; line-height:1.3;
+        font-size:.8rem !important; margin:0; white-space:normal; overflow-wrap:anywhere;
     }}
-    .st-key-recordatorio_safara button[kind="primary"] {{ background:#642c41 !important; border-color:#ba727e !important; }}
+    .st-key-recordatorio_safara button[kind="primary"] {{
+        background:linear-gradient(100deg,#751d37,#9e352e) !important; border-color:#fa9084 !important;
+    }}
+    @media (prefers-reduced-motion: no-preference) {{
+        .st-key-recordatorio_safara button p {{ animation:safara-aviso-entrada 2.4s ease-out both; }}
+    }}
+    @keyframes safara-aviso-entrada {{
+        from {{ transform:translateX(24%); }}
+        to {{ transform:translateX(0); }}
+    }}
+
+    .st-key-seccion_principal_safara [role="radiogroup"] {{
+        display:grid !important; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px !important;
+    }}
+    .st-key-seccion_principal_safara label[data-baseweb="radio"] {{
+        margin:0 !important; min-height:44px; min-width:0; padding:5px 7px !important; align-self:stretch;
+        background:#1a171de8; border:1px solid #66535e; border-radius:8px; align-items:center;
+    }}
+    .st-key-seccion_principal_safara label[data-baseweb="radio"] p {{
+        font-size:.78rem !important; text-shadow:none !important;
+    }}
+    .st-key-seccion_principal_safara label:has(input:checked) {{
+        background:#5a2438; border-color:#ef897f; box-shadow:inset 0 -2px #ef897f;
+    }}
+    .st-key-seccion_principal_safara label:has(input:checked) p {{ color:#fff1e9 !important; }}
+    .st-key-seccion_principal_safara label:has(input:focus-visible) {{ outline:2px solid #ffd1be; outline-offset:2px; }}
+    @media (max-width:640px) {{
+        .st-key-seccion_principal_safara [role="radiogroup"] {{ grid-template-columns:repeat(2,minmax(0,1fr)); }}
+    }}
+
+    .safara-bolo {{
+        display:grid; gap:7px; padding:12px 14px; background:linear-gradient(110deg,#241a22,#181a22);
+        border:1px solid #674e5b; border-left:3px solid var(--estado-bolo); border-radius:12px;
+    }}
+    .safara-bolo h4 {{ color:#fff2ec !important; margin:0 !important; padding:0 !important; overflow-wrap:anywhere; }}
+    .safara-bolo-estado {{
+        color:var(--estado-bolo); border:1px solid currentColor; border-radius:999px;
+        justify-self:start; padding:2px 7px; font-size:.68rem; font-weight:800;
+    }}
+    .safara-bolo-meta {{ display:flex; flex-wrap:wrap; gap:3px 12px; color:#e0d6dd; font-size:.83rem; }}
+    .safara-bolo-meta span {{ overflow-wrap:anywhere; min-width:0; }}
+
     .st-key-seccion_finanzas [role="radiogroup"] {{ gap:6px !important; }}
     .st-key-seccion_finanzas label[data-baseweb="radio"] {{
         border:1px solid #46434a; border-radius:9px; min-height:42px; padding:4px 10px !important; background:#201e23;
@@ -834,17 +884,26 @@ st.markdown(
     .safara-archivo-pista {{
         display:flex; height:14px; border-radius:8px; overflow:hidden; background:#2b2328; width:100%;
     }}
-    .safara-archivo-si {{ background:linear-gradient(90deg,#8b3152,#be6784); }}
-    .safara-archivo-no {{ background:#e1aa58; }}
-    .safara-archivo-recuento {{ color:#f0dce4; font-size:.72rem; padding-top:3px; }}
+    .safara-archivo-si {{ background:linear-gradient(90deg,#641737,#a42448 58%,#e75b52); }}
+    .safara-archivo-no {{ background:#ce9b5b; }}
+    .safara-archivo-recuento {{ color:#e4d8e0; font-size:.76rem; padding-top:4px; text-align:right; }}
     .safara-archivo-evento {{
         border-bottom:1px solid #67475677; color:#f7ede8; padding:8px 1px; font-size:.86rem;
     }}
     .safara-archivo-estado {{ color:#e8a8bf; font-size:.73rem; }}
     .safara-archivo-estado-anulada {{ color:#f1c478; }}
 
-    .st-key-viernes_safara [data-testid="stVerticalBlockBorderWrapper"] {{
-        background:#19171cbf; border-color:#674859; border-radius:13px;
+    .st-key-viernes_safara {{
+        background:linear-gradient(120deg,#2e1a26e8,#19171ce8); border-color:#8e5467 !important;
+        border-radius:13px !important;
+    }}
+    .st-key-viernes_safara .safara-viernes-titulo {{
+        color:#fff3ec !important; font-family:'Cinzel',Georgia,serif !important;
+        font-size:clamp(1.05rem,4.6vw,1.6rem) !important; padding:0 !important; margin:0 !important;
+    }}
+    .st-key-viernes_safara .safara-viernes-cena {{
+        border-top:1px solid #8e546780; padding:14px 0 0 !important; margin:0 !important;
+        color:#fff3ec !important;
     }}
     .safara-ensayo-meta {{ color:#ded7dc !important; font-size:.88rem; }}
     .safara-ensayo-tarjeta {{
@@ -2979,7 +3038,7 @@ def mostrar_recordatorio_superior():
     hora = escapar_html(str(bolo.get("hora") or "").strip())
     lugar = escapar_html(str(bolo.get("lugar") or "")[:28])
     detalle = " · ".join(x for x in (fecha.strftime("%d/%m"), hora, lugar) if x)
-    texto = f"**Próximo bolo · {titulo}**  \n{detalle} ›"
+    texto = f"**Próximo bolo · {titulo}** · {detalle} ›"
     destino = "Agenda & Bolos"
   else:
     ensayo = resolver_ensayo_actual(ahora, recordatorio=True)
@@ -2987,9 +3046,9 @@ def mostrar_recordatorio_superior():
     lugar = escapar_html(ensayo["ubicacion_nombre"]) if ensayo["plan_disponible"] else "Sede por comprobar"
     horario = f"{ensayo['fecha']:%d/%m} · {ensayo['hora']}"
     if ensayo["pausado"]:
-      texto = f"**Ensayo en pausa**  \n{ensayo['fecha']:%d/%m} ›"
+      texto = f"**Ensayo en pausa** · {ensayo['fecha']:%d/%m} ›"
     else:
-      texto = f"**{encabezado} · {lugar}**  \n{horario} · ¡Y luego se cena! ›"
+      texto = f"**{encabezado}** · {horario} · {lugar} · ¡Y luego se cena! ›"
     destino = "Nuestras Movidas"
   if st.button(
       texto, key="recordatorio_safara", type="primary" if siguiente else "secondary",
@@ -3100,42 +3159,21 @@ def mostrar_historico_actuaciones():
 
 st.session_state["_fase_semanal_dibujada"] = fase_semanal(datetime.datetime.now(ZoneInfo("Europe/Madrid")))
 
+if st.button("⏻ Me piro", key="btn_logout_piro", help="Cerrar sesión"):
+  cerrar_sesion_navegador()
+  st.session_state.mostrar_recuperacion = False
+  st.rerun()
+
 mostrar_recordatorio_superior()
 
-col_head_left, col_head_right = st.columns([3, 1])
-with col_head_right:
-  st.markdown('<div class="btn-logout-discreto">', unsafe_allow_html=True)
-  if st.button("⏻ ¡Me pirooooo!", key="btn_logout_piro"):
-    cerrar_sesion_navegador()
-    st.session_state.mostrar_recuperacion = False
-    st.rerun()
-  st.markdown("</div>", unsafe_allow_html=True)
-
-src_avatar = (
-    url_recurso_visual(logo_fuego_file) if logo_fuego_file else None
+src_avatar = url_recurso_visual(logo_fuego_file) if logo_fuego_file else None
+img_html = f'<img src="{src_avatar}" alt="">' if src_avatar else '<span aria-hidden="true">S</span>'
+st.markdown(
+    f'<div class="safara-cabecera"><div class="safara-cabecera-logo">{img_html}</div>'
+    f'<div><h3>¡Hola, {escapar_html(usuario_actual)}!</h3>'
+    f'<p>{obtener_fecha_espanol()}</p></div></div>',
+    unsafe_allow_html=True,
 )
-fecha_hoy_str = obtener_fecha_espanol()
-
-with col_head_left:
-  img_html = (
-      f'<img src="{src_avatar}" />'
-      if src_avatar
-      else '<span style="font-size:20px; color:#E74C3C; font-weight:800;">S</span>'
-  )
-  st.markdown(
-      f"""
-        <div style="display: flex; align-items: center; gap: 15px; padding: 5px 0;">
-            <div style="width: 50px; height: 50px; border-radius: 50%; background: #0D0D0D; border: 2px solid #E74C3C; display: flex; align-items: center; justify-content: center; overflow: hidden;">
-                {img_html}
-            </div>
-            <div>
-                <h3 style="margin: 0; font-size: 18px; color: #FFFFFF;">¡Hola, {escapar_html(usuario_actual)}!</h3>
-                <p style="margin: 0; font-size: 12px; color: #AAAAAA;">{fecha_hoy_str}</p>
-            </div>
-        </div>
-    """,
-      unsafe_allow_html=True,
-  )
 
 st.markdown(
     f'<div class="frase-chapa-badge">"{random.choice(FRASES_SAFARA)}"</div>',
@@ -3190,50 +3228,53 @@ if seccion_activa == "Nuestras Movidas":
   else:
     estado_semana = ""
 
-  with st.container(key="viernes_safara"):
-    with st.container(border=True):
-      titulo_ensayo = "Ensayo de hoy" if ensayo_visible["fecha"] == ahora_semana.date() else "Próximo ensayo"
-      if ensayo_visible["pausado"]:
-        st.markdown(f"#### {titulo_ensayo}")
-        st.caption(f"{ensayo_visible['fecha']:%d/%m} · En pausa.")
-      else:
-        fin_de_semana = not mostrar_cena
-        sede = ensayo_visible["ubicacion_nombre"] if ensayo_visible["plan_disponible"] else "Sede por comprobar"
-        fecha_larga = obtener_fecha_espanol(ensayo_visible["fecha"]).replace(",", "", 1).capitalize()
-        clase = " fin-de-semana" if fin_de_semana else ""
-        mapa = (
-            f'<a class="safara-maps-link" href="{escapar_html(url_maps)}" target="_blank" '
-            'rel="noopener noreferrer" aria-label="Cómo llegar en Google Maps">'
-            '<span><i aria-hidden="true">📍</i> Cómo llegar ›</span></a>'
-            if url_maps and ensayo_visible["plan_disponible"] else ""
-        )
-        apertura = (
-            '<div class="safara-ensayo-apertura">Ensayo y cena · Votaciones desde el lunes a las 08:00</div>'
-            if fin_de_semana and ensayo_visible["plan_disponible"] else ""
-        )
-        st.markdown(
-            f'<div class="safara-ensayo-tarjeta{clase}"><h4>{titulo_ensayo}</h4>'
-            f'<strong class="safara-ensayo-fecha">{fecha_larga} · {escapar_html(ensayo_visible["hora"].removesuffix("h"))}</strong>'
-            f'<div class="safara-ensayo-sede"><span>{escapar_html(sede)}</span>{mapa}</div>'
-            f'{apertura}</div>',
-            unsafe_allow_html=True,
-        )
+  with st.container(key="viernes_safara", border=mostrar_cena):
+    if mostrar_cena:
+      st.markdown('<h3 class="safara-viernes-titulo">Este viernes en SAFARA</h3>', unsafe_allow_html=True)
+    titulo_ensayo = "Ensayo de hoy" if ensayo_visible["fecha"] == ahora_semana.date() else "Próximo ensayo"
+    if ensayo_visible["pausado"]:
+      st.markdown(f"#### {titulo_ensayo}")
+      st.caption(f"{ensayo_visible['fecha']:%d/%m} · En pausa.")
+    else:
+      fin_de_semana = not mostrar_cena
+      sede = ensayo_visible["ubicacion_nombre"] if ensayo_visible["plan_disponible"] else "Sede por comprobar"
+      fecha_larga = obtener_fecha_espanol(ensayo_visible["fecha"]).replace(",", "", 1).capitalize()
+      clase = " fin-de-semana" if fin_de_semana else ""
+      mapa = (
+          f'<a class="safara-maps-link" href="{escapar_html(url_maps)}" target="_blank" '
+          'rel="noopener noreferrer" aria-label="Cómo llegar en Google Maps">'
+          '<span><i aria-hidden="true">📍</i> Cómo llegar ›</span></a>'
+          if url_maps and ensayo_visible["plan_disponible"] else ""
+      )
+      apertura = (
+          '<div class="safara-ensayo-apertura">Ensayo y cena · Votaciones desde el lunes a las 08:00</div>'
+          if fin_de_semana and ensayo_visible["plan_disponible"] else ""
+      )
+      st.markdown(
+          f'<div class="safara-ensayo-tarjeta{clase}"><h4>{titulo_ensayo}</h4>'
+          f'<strong class="safara-ensayo-fecha">{fecha_larga} · {escapar_html(ensayo_visible["hora"].removesuffix("h"))}</strong>'
+          f'<div class="safara-ensayo-sede"><span>{escapar_html(sede)}</span>{mapa}</div>'
+          f'{apertura}</div>',
+          unsafe_allow_html=True,
+      )
+    if abierta:
+      render_control_encuesta_en_vivo(
+          "ensayo_proximo", usuario_actual, "encuesta_ensayo_actual"
+      )
+    elif estado_semana and (mostrar_cena or not ensayo_visible["plan_disponible"] or ensayo_visible["pausado"]):
+      st.caption(estado_semana)
+    if mostrar_cena:
+      st.markdown(
+          '<h4 class="safara-viernes-cena">¿Hoy se cena después del ensayo?</h4>',
+          unsafe_allow_html=True,
+      )
       if abierta:
         render_control_encuesta_en_vivo(
-            "ensayo_proximo", usuario_actual, "encuesta_ensayo_actual"
+            "cena_proxima", usuario_actual, "encuesta_cena_actual"
         )
-      elif estado_semana and (mostrar_cena or not ensayo_visible["plan_disponible"] or ensayo_visible["pausado"]):
-        st.caption(estado_semana)
-    if mostrar_cena:
-      with st.container(border=True):
-        st.markdown("#### ¿Hoy se cena después del ensayo?")
-        if abierta:
-          render_control_encuesta_en_vivo(
-              "cena_proxima", usuario_actual, "encuesta_cena_actual"
-          )
-        else:
-          st.caption("Votación cerrada.")
-    mostrar_puntuacion_safarers(usuario_actual)
+      else:
+        st.caption("Votación cerrada.")
+  mostrar_puntuacion_safarers(usuario_actual)
 
   if st.button("Consultar historial de ensayos", key="consultar_historial_ensayos"):
     historial_ensayos = sincronizar_historial_ensayos()
@@ -3292,42 +3333,26 @@ if seccion_activa == "Nuestras Movidas":
 
   st.markdown("---")
 
-  st.markdown(
-      "<h4 style='color: #E74C3C;'>Safara en Redes Sociales</h4>",
-      unsafe_allow_html=True,
-  )
+  st.markdown('<h4 class="safara-redes-titulo">Safara en redes sociales</h4>', unsafe_allow_html=True)
   st.markdown(
       '<a class="safara-web-card" href="https://safarapercussion.com/" '
       'target="_blank" rel="noopener noreferrer">'
-      '<strong>🌐 Visita la web de SAFARA</strong>'
-      '<span>safarapercussion.com · Actuaciones, fotos y contacto</span></a>',
+      '<strong>SAFARA EN DIRECTO</strong><span>Actuaciones, fotos y contacto</span>'
+      '<span class="safara-web-dominio">safarapercussion.com ↗</span></a>',
       unsafe_allow_html=True,
   )
-
-  r_col1, r_col2 = st.columns(2)
-  with r_col1:
-    st.markdown(
-        """
-            <a class="safara-social-card" href="https://www.instagram.com/safarapercussion/" target="_blank" rel="noopener noreferrer">
-                <img src="https://safarapercussion.com/wp-content/uploads/2024/04/img_7410.jpeg" alt="Safara Percussion en Instagram" loading="lazy">
-                <strong>Instagram Oficial</strong>
-                <span>▶ Descubre nuestros momentos</span>
-            </a>
-        """,
-        unsafe_allow_html=True,
-    )
-
-  with r_col2:
-    st.markdown(
-        """
-            <a class="safara-social-card" href="https://www.tiktok.com/@safarapercussion" target="_blank" rel="noopener noreferrer">
-                <img src="https://safarapercussion.com/wp-content/uploads/2024/04/img_8808-2.jpg" alt="Safara Percussion en TikTok" loading="lazy">
-                <strong>TikTok Oficial</strong>
-                <span>▶ Mira nuestros vídeos</span>
-            </a>
-        """,
-        unsafe_allow_html=True,
-    )
+  st.markdown(
+      '<div class="safara-social-grid">'
+      '<a class="safara-social-card" href="https://www.instagram.com/safarapercussion/" '
+      'target="_blank" rel="noopener noreferrer">'
+      '<img src="https://safarapercussion.com/wp-content/uploads/2024/04/img_7410.jpeg" alt="" loading="lazy">'
+      '<strong>Instagram Oficial ↗</strong></a>'
+      '<a class="safara-social-card" href="https://www.tiktok.com/@safarapercussion" '
+      'target="_blank" rel="noopener noreferrer">'
+      '<img src="https://safarapercussion.com/wp-content/uploads/2024/04/img_8808-2.jpg" alt="" loading="lazy">'
+      '<strong>TikTok Oficial ↗</strong></a></div>',
+      unsafe_allow_html=True,
+  )
 
   st.markdown("---")
 
@@ -3410,27 +3435,15 @@ if seccion_activa == "Agenda & Bolos":
       ) and not es_anulada
 
       if es_anulada:
-        estado_badge = "🔴 ACTUACIÓN ANULADA"
-        color_badge = "#E74C3C"
-        border_card = "1px solid #E74C3C"
+        estado_badge, color_badge = "Anulada", "#ff9e96"
       elif es_bolo_confirmado:
-        estado_badge = (
-            "🟢 CONFIRMADA (¡OFICIAL / QUÓRUM ALCANZADO!)"
-            if es_confirmada_oficial
-            else "🟢 CONFIRMADA (¡QUÓRUM ALCANZADO!)"
-        )
-        color_badge = "#2ECC71"
-        border_card = "2px solid #2ECC71"
+        estado_badge = "Confirmada" if es_confirmada_oficial else "Confirmada por quórum"
+        color_badge = "#9bdfab"
       elif estado_ev_raw == "STANDBY":
-        estado_badge = f"🟠 STANDBY ({num_conf} PERSONAS APUNTADAS)"
-        color_badge = "#F3A83B"
-        border_card = "1px solid #F3A83B"
+        estado_badge, color_badge = f"Standby · {num_conf} confirmaciones", "#eabe7f"
       else:
-        estado_badge = (
-            f"🟡 EN EVALUACIÓN ({num_conf}/{QUORUM_BOLO_MINIMO} VOTOS)"
-        )
-        color_badge = "#E74C3C"
-        border_card = "1px solid #E74C3C"
+        estado_badge = f"En evaluación · {num_conf}/{QUORUM_BOLO_MINIMO} confirmaciones"
+        color_badge = "#f4c378"
 
       f_ev_str = (
           ev["fecha"].strftime("%d/%m/%Y")
@@ -3441,15 +3454,12 @@ if seccion_activa == "Agenda & Bolos":
       hora_ev_html = escapar_html(ev.get("hora"))
       lugar_ev_html = escapar_html(ev.get("lugar"))
 
+      fecha_y_hora = " · ".join(x for x in (escapar_html(f_ev_str), hora_ev_html) if x)
+      lugar_html = f"<span>📍 {lugar_ev_html}</span>" if lugar_ev_html else ""
       st.markdown(
-          f"""
-            <div style="background: #1e1b22; border: {border_card}; border-radius: 13px; padding: 15px; margin-bottom: 10px;">
-                <span style="background: {color_badge}; color: #000; padding: 3px 8px; border-radius: 6px; font-size: 10px; font-weight: 800;">{estado_badge}</span>
-                <h3 style="color: #FFFFFF; margin: 8px 0 4px 0; font-size: 18px;">{titulo_ev_html}</h3>
-                <p style="font-size: 14px; margin: 4px 0; color: #DDD;">📅 <b>Fecha:</b> {escapar_html(f_ev_str)} ({hora_ev_html})</p>
-                <p style="font-size: 14px; margin: 4px 0; color: #DDD;">📍 <b>Lugar:</b> {lugar_ev_html}</p>
-            </div>
-        """,
+          f'<article class="safara-bolo" style="--estado-bolo:{color_badge}">'
+          f'<span class="safara-bolo-estado">{estado_badge}</span><h4>{titulo_ev_html}</h4>'
+          f'<div class="safara-bolo-meta"><span>📅 {fecha_y_hora}</span>{lugar_html}</div></article>',
           unsafe_allow_html=True,
       )
 

@@ -43,10 +43,13 @@ class ResponsivePollsTests(unittest.TestCase):
         self.assertIn('render_lanzador_bolo_prioritario(usuario_actual)', APP_SOURCE)
         self.assertIn('key="financial-download"', APP_SOURCE)
 
-    def test_dinner_poll_is_a_permanent_visible_weekly_question(self):
-        self.assertIn('¿HOY SE CENA DESPUÉS DEL ENSAYO?', APP_SOURCE)
+    def test_dinner_poll_has_own_controls_and_uses_the_rehearsal_window(self):
+        self.assertIn('¿Hoy se cena después del ensayo?', APP_SOURCE)
         self.assertIn('"cena_proxima", usuario_actual, "encuesta_cena_actual"', APP_SOURCE)
-        self.assertIn('Encuesta semanal permanente', APP_SOURCE)
+        self.assertIn('"ensayo_proximo", usuario_actual, "encuesta_ensayo_actual"', APP_SOURCE)
+        self.assertIn('encuesta_id in {"ensayo_proximo", "cena_proxima"}', APP_SOURCE)
+        self.assertIn('ciclo_esperado != ciclo_target', APP_SOURCE)
+        self.assertIn('st.markdown("### El viernes en SAFARA")', APP_SOURCE)
 
     def test_vote_upsert_resolves_user_inside_one_statement(self):
         vote_section = STORAGE_SOURCE.split('def guardar_voto', 1)[1].split(

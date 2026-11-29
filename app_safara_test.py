@@ -68,6 +68,8 @@ from safara_ensayos import (
     QUORUM_ENSAYO_MINIMO,
     ciclos_que_deben_cerrarse,
     informacion_ensayo,
+    informacion_ensayo_visible,
+    resultado_quorum,
 )
 
 st.set_page_config(
@@ -380,25 +382,35 @@ st.markdown(
         text-transform: uppercase;
     }}
 
-    @keyframes flame-effect {{
-        0% {{ background-position: 0% 50%; filter: drop-shadow(0 0 8px rgba(255, 69, 0, 0.8)); }}
-        50% {{ background-position: 100% 50%; filter: drop-shadow(0 0 16px rgba(255, 140, 0, 0.9)); }}
-        100% {{ background-position: 0% 50%; filter: drop-shadow(0 0 8px rgba(255, 69, 0, 0.8)); }}
+    .safara-footer {{ text-align:center; padding:14px 0 6px; }}
+    .safara-footer .sparta-circle-logo {{
+        border-color:#f68263 !important;
+        background:radial-gradient(ellipse at 49% 34%, #35131c, #140e13 42%, #08070a 76%);
+        box-shadow:inset 0 2px 4px #ffb0819c, inset 0 -8px 18px #030204,
+                   0 9px 20px #030203, 0 0 30px #cb3d3059 !important;
     }}
-
+    .safara-footer .sparta-circle-logo img {{ filter:brightness(1.22) drop-shadow(0 2px 2px #31030b); }}
     .somos-fuego-footer {{
-        text-align: center;
-        font-family: 'Cinzel', serif;
-        font-size: 22px;
-        font-weight: 900;
-        letter-spacing: 4px;
-        text-transform: uppercase;
-        background: linear-gradient(270deg, #ff2a00, #ff7700, #ffaa00, #ff2a00);
-        background-size: 300% 300%;
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
-        animation: flame-effect 4s ease infinite;
-        margin: 25px 0 15px 0;
+        position:relative; display:inline-block; color:#ffb454 !important;
+        font:900 clamp(1.35rem,5vw,2rem) 'Cinzel',serif; letter-spacing:.14em;
+        text-shadow:0 1px #fff0b7, 0 4px #712612, 0 0 22px #ff630085; margin:20px 0 12px;
+    }}
+    .somos-fuego-footer::before, .somos-fuego-footer::after {{
+        position:absolute; pointer-events:none; color:#ffe0a2; font-size:.6em; text-shadow:0 0 9px #ff852e;
+    }}
+    .somos-fuego-footer::before {{ content:"✦"; left:-.9em; top:-.38em; }}
+    .somos-fuego-footer::after {{ content:"✧"; right:-.9em; bottom:.15em; }}
+    @keyframes safara-destello {{
+        0%,100% {{ opacity:.56; transform:scale(.8); }}
+        42% {{ opacity:1; transform:scale(1.25); }}
+    }}
+    @supports (animation-timeline: view()) {{
+        @media (prefers-reduced-motion: no-preference) {{
+            .somos-fuego-footer::before,.somos-fuego-footer::after {{
+                animation:safara-destello linear both;
+                animation-timeline:view(); animation-range:entry 0% cover 32%;
+            }}
+        }}
     }}
 
     .glass-card {{
@@ -541,21 +553,20 @@ st.markdown(
         font-weight: 600 !important;
     }}
 
-    div[data-baseweb="input"] button {{
-        background: transparent !important;
-        border: none !important;
-        color: transparent !important;
-        display: flex !important;
-        align-items: center !important;
-        justify-content: center !important;
-        width: 32px !important;
-        height: 32px !important;
+    div[data-testid="stTextInput"] div[data-baseweb="input"] button {{
+        background:#251c24 !important; border:0 !important; color:#ffc2b4 !important;
+        min-width:44px !important; min-height:44px !important; flex-shrink:0 !important;
+        position:relative !important; z-index:1;
     }}
-    div[data-baseweb="input"] button svg {{
-        fill: #E74C3C !important;
-        width: 18px !important;
-        height: 18px !important;
+    div[data-testid="stTextInput"] div[data-baseweb="input"] button svg {{
+        pointer-events:none; fill:currentColor !important; width:20px !important; height:20px !important;
     }}
+    div[data-testid="stTextInput"] input:-webkit-autofill {{
+        -webkit-box-shadow:0 0 0 40px #121212 inset !important;
+        -webkit-text-fill-color:#fff5ef !important;
+        caret-color:#fff5ef;
+    }}
+    div[data-testid="stTextInput"] button:focus-visible {{ outline:2px solid #ffc2b4 !important; outline-offset:-3px; }}
 
     .stButton>button, div[data-testid="stFormSubmitButton"]>button {{
         background: linear-gradient(135deg, #B01E10 0%, #7A0000 100%) !important;
@@ -783,31 +794,58 @@ st.markdown(
         letter-spacing: 0.7px !important;
     }}
 
-    .ticker-container {{
-        width: 100%;
-        background: linear-gradient(90deg, #900C3F 0%, #C0392B 50%, #E74C3C 100%);
-        color: #FFFFFF;
-        overflow: hidden;
-        white-space: nowrap;
-        box-sizing: border-box;
-        border-radius: 10px;
-        padding: 8px 0;
-        margin-bottom: 15px;
-        box-shadow: 0 4px 15px rgba(192, 57, 43, 0.4);
+    .st-key-recordatorio_safara button {{
+        justify-content:start !important; min-height:46px !important; margin:0 !important;
+        padding:8px 12px !important; border:1px solid #946071 !important;
+        border-radius:12px !important; background:#282027 !important; box-shadow:none !important;
+        text-transform:none !important; letter-spacing:0 !important;
     }}
-    .ticker-text {{
-        display: inline-block;
-        padding-left: 100%;
-        animation: ticker 18s linear infinite;
-        font-weight: 800;
-        font-size: 13px;
-        letter-spacing: 1px;
-        text-transform: uppercase;
+    .st-key-recordatorio_safara button p {{
+        color:#fff2e9 !important; text-align:left !important; line-height:1.2;
+        display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
     }}
-    @keyframes ticker {{
-        0% {{ transform: translate(0, 0); }}
-        100% {{ transform: translate(-100%, 0); }}
+    .st-key-recordatorio_safara button[kind="primary"] {{ background:#642c41 !important; border-color:#ba727e !important; }}
+    .st-key-seccion_principal_safara [role="radiogroup"], .st-key-seccion_finanzas [role="radiogroup"] {{ gap:6px !important; }}
+    .st-key-seccion_principal_safara label[data-baseweb="radio"], .st-key-seccion_finanzas label[data-baseweb="radio"] {{
+        border:1px solid #46434a; border-radius:9px; min-height:42px; padding:4px 10px !important; background:#201e23;
     }}
+    .st-key-seccion_principal_safara label:has(input:checked), .st-key-seccion_finanzas label:has(input:checked) {{
+        background:#4e2837; border-color:#a76674;
+    }}
+    .st-key-seccion_principal_safara label[data-baseweb="radio"]:focus-within,
+    .st-key-seccion_finanzas label[data-baseweb="radio"]:focus-within {{ outline:2px solid #ffc2b4; }}
+    .st-key-btn_logout_piro button {{
+        background:#241a21 !important; border-color:#805568 !important;
+        box-shadow:none !important; text-transform:none !important; padding-inline:6px !important;
+    }}
+    .st-key-viernes_safara [data-testid="stCaptionContainer"] p {{ color:#ded7dc !important; }}
+    @media (max-width:520px) {{
+        .st-key-seccion_principal_safara [role="radiogroup"] {{ display:grid !important; grid-template-columns:repeat(2,minmax(0,1fr)); }}
+        .st-key-seccion_principal_safara label[data-baseweb="radio"] {{
+            justify-content:center; margin:0 !important; min-width:0; padding-inline:4px !important;
+        }}
+        .st-key-seccion_principal_safara label[data-baseweb="radio"] > div:first-child {{ display:none; }}
+        .st-key-seccion_principal_safara label[data-baseweb="radio"] p {{
+            font-size:.74rem !important; text-align:center; white-space:normal; overflow-wrap:normal;
+        }}
+        .st-key-cabecera_safara [data-testid="stHorizontalBlock"] {{ flex-wrap:nowrap !important; gap:10px !important; }}
+        .st-key-cabecera_safara [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{
+            width:auto !important; min-width:0 !important;
+        }}
+        .st-key-cabecera_safara [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:first-child {{ flex:1 1 auto !important; }}
+        .st-key-cabecera_safara [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:last-child {{ flex:0 0 84px !important; }}
+        .st-key-cabecera_safara h3 {{ font-size:1rem !important; }}
+        div[data-testid="stTabs"] div[role="tabpanel"] {{ padding:14px !important; }}
+    }}
+    .st-key-viernes_safara [data-testid="stVerticalBlockBorderWrapper"] {{
+        background:#19171cbf; border-color:#674859; border-radius:13px;
+    }}
+    .safara-ensayo-meta {{ color:#ded7dc !important; font-size:.88rem; }}
+    .safara-score-bars {{ display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }}
+    .safara-score-week {{ color:#e7dce2; font-size:.72rem; }}
+    .safara-score-week progress {{ width:100%; height:.5rem; display:block; accent-color:#b87b93; margin:4px 0; }}
+    .st-key-form_acceso_safarers [data-testid="stFormSubmitButton"] button {{ min-height:48px !important; }}
+
     </style>
 """,
     unsafe_allow_html=True,
@@ -1133,6 +1171,10 @@ if (
   st.session_state.pop("_accion_sesion_navegador", None)
   st.session_state.pop("_token_sesion_pendiente", None)
 
+destino_recordatorio = st.session_state.pop("_destino_recordatorio_safara", "")
+if destino_recordatorio:
+  st.session_state.seccion_principal_safara = destino_recordatorio
+
 # La navegación se conoce antes de cargar datos remotos. Así el primer acceso
 # solo prepara la sección de inicio y nunca toda la aplicación.
 if (
@@ -1220,7 +1262,8 @@ VOTE_COALESCE_SECONDS = 1
 
 
 def ciclos_semanales_de_voto():
-  return informacion_ensayo()["ciclo_id"], obtener_ciclo_semanal_actual()
+  ciclo = informacion_ensayo()["ciclo_id"]
+  return ciclo, ciclo
 
 
 def ciclo_de_encuesta(encuesta_id):
@@ -1482,16 +1525,19 @@ def registrar_voto_en_sheets_cloud(encuesta_id, usuario_id, respuesta):
     st.error(f"Error registrando voto en Google Sheets: {e}")
 
 
-def registrar_voto_backend(encuesta_id, usuario_id, respuesta):
-  """Confirma el voto y actualiza la vista de la sesión tras guardarlo."""
-  if encuesta_id == "ensayo_proximo":
+def registrar_voto_backend(encuesta_id, usuario_id, respuesta, ciclo_esperado=None):
+  """Confirma el voto y protege el ciclo incluso con una pestaña antigua abierta."""
+  ciclo_target = ciclo_de_encuesta(encuesta_id)
+  if encuesta_id in {"ensayo_proximo", "cena_proxima"}:
     ensayo = resolver_ensayo_actual()
+    ciclo_target = ensayo["ciclo_id"]
+    if not ensayo.get("plan_disponible", True):
+      return "No se ha podido comprobar el horario. Inténtalo de nuevo."
     if ensayo.get("pausado"):
       return "Esta semana está marcada como pausa de ensayo."
-    if not ensayo["votacion_abierta"]:
-      return "La encuesta de ensayo ya está cerrada. El resultado queda guardado en el historial."
+    if not ensayo["votacion_abierta"] or (ciclo_esperado and ciclo_esperado != ciclo_target):
+      return "Esta votación está cerrada. Las dos se abren el lunes a las 08:00."
 
-  ciclo_target = ciclo_de_encuesta(encuesta_id)
   storage = obtener_almacenamiento_google() if usar_almacenamiento_google() else None
   usar_supabase = usar_almacenamiento_supabase(storage)
   if usar_supabase:
@@ -1536,10 +1582,10 @@ def registrar_voto_backend(encuesta_id, usuario_id, respuesta):
   return None
 
 
-def procesar_voto_encuesta(encuesta_id, usuario_id, clave, respuesta):
+def procesar_voto_encuesta(encuesta_id, usuario_id, clave, respuesta, ciclo_esperado):
   if st.session_state.get("usuario_autenticado") != usuario_id:
     return
-  error = registrar_voto_backend(encuesta_id, usuario_id, respuesta)
+  error = registrar_voto_backend(encuesta_id, usuario_id, respuesta, ciclo_esperado)
   st.session_state[f"_resultado_voto_{clave}"] = (
       (error, True) if error else ("Respuesta guardada.", False)
   )
@@ -1607,6 +1653,7 @@ def render_control_encuesta_en_vivo(encuesta_id, usuario_id, clave):
   respuesta_actual = obtener_voto_usuario(encuesta_id, usuario_id)
   respuesta_visual = respuesta_actual if respuesta_actual in {"SI", "NO"} else ""
   mensaje, hubo_error = resultado or ("", False)
+  ciclo_visible = ciclo_de_encuesta(encuesta_id)
   with st.container(key=f"vote_control_{clave}"):
     voto_si, voto_no = st.columns(2)
     voto_si.button(
@@ -1615,7 +1662,7 @@ def render_control_encuesta_en_vivo(encuesta_id, usuario_id, clave):
         type="secondary",
         use_container_width=False,
         on_click=procesar_voto_encuesta,
-        args=(encuesta_id, usuario_id, clave, "SI"),
+        args=(encuesta_id, usuario_id, clave, "SI", ciclo_visible),
     )
     voto_no.button(
         "No puedo, tengo lío",
@@ -1623,7 +1670,7 @@ def render_control_encuesta_en_vivo(encuesta_id, usuario_id, clave):
         type="secondary",
         use_container_width=False,
         on_click=procesar_voto_encuesta,
-        args=(encuesta_id, usuario_id, clave, "NO"),
+        args=(encuesta_id, usuario_id, clave, "NO", ciclo_visible),
     )
     st.markdown(
         f'<p class="safara-vote-feedback" role="status" '
@@ -1647,11 +1694,12 @@ def render_control_encuesta_en_vivo(encuesta_id, usuario_id, clave):
         if not df_votos.empty else []
     )
   else:
-    st.caption(f"🟢 {confirmados} Safarers confirmados para el ensayo")
-    mostrar_confirmados_por_instrumento(
-        df_votos[df_votos["respuesta"] == "SI"]["usuario_id"]
-        if not df_votos.empty else []
-    )
+    personas = df_votos.loc[df_votos["respuesta"].eq("SI"), "usuario_id"] if not df_votos.empty else []
+    instrumentos = agrupar_por_instrumento(personas, st.session_state.usuarios_registrados)
+    alcanzado = resultado_quorum(confirmados, len(instrumentos["Repenike"]), len(instrumentos["Caja"])) == "CONFIRMADO"
+    estado = "Ensayo confirmado" if alcanzado else "Pendiente de quórum"
+    st.caption(f"{estado} · {confirmados} Safarers confirmados")
+    mostrar_confirmados_por_instrumento(personas)
 
 
 def sincronizar_historial_ensayos():
@@ -1686,44 +1734,37 @@ def sincronizar_historial_ensayos():
     return []
 
 
-def resolver_ensayo_actual():
-  """Devuelve el ensayo oficial: el calendario base solo actúa como respaldo."""
-  ensayo = informacion_ensayo()
+def resolver_ensayo_actual(ahora=None, *, recordatorio=False):
+  """La próxima sede se puede consultar durante el fin de semana sin fijarla."""
+  actual = informacion_ensayo(ahora)
+  ensayo = informacion_ensayo_visible(ahora) if recordatorio else actual
+  futuro = ensayo["ciclo_id"] != actual["ciclo_id"]
+  ensayo.update(pausado=False, motivo_pausa="", plan_disponible=True)
   storage = obtener_almacenamiento_google() if usar_almacenamiento_google() else None
   if not usar_almacenamiento_supabase(storage):
-    ensayo["pausado"] = False
-    ensayo["motivo_pausa"] = ""
+    if usar_almacenamiento_google():
+      ensayo.update(votacion_abierta=False, plan_disponible=False)
     return ensayo
+  clave = "_plan_ensayo_proximo_cache" if futuro else "_plan_ensayo_actual_cache"
   try:
-    cache = st.session_state.get("_plan_ensayo_actual_cache")
-    ahora = datetime.datetime.now(ZoneInfo("Europe/Madrid"))
-    if (
-        cache
-        and cache.get("ciclo_id") == str(ensayo["ciclo_id"])
-        and ahora - cache.get("consultado_en", ahora) < datetime.timedelta(seconds=60)
-    ):
+    cache = st.session_state.get(clave)
+    instante = time.monotonic()
+    if cache and cache["ciclo_id"] == ensayo["ciclo_id"] and instante - cache["consultado_en"] < 60:
       plan = cache["plan"]
     else:
-      plan = storage.obtener_o_crear_plan_ensayo(
-          str(ensayo["ciclo_id"]), ensayo["lunes"], str(ensayo["ubicacion_nombre"])
-      )
-      st.session_state["_plan_ensayo_actual_cache"] = {
-          "ciclo_id": str(ensayo["ciclo_id"]),
-          "consultado_en": ahora,
-          "plan": plan,
+      leer_plan = storage.prever_plan_ensayo if futuro else storage.obtener_o_crear_plan_ensayo
+      plan = leer_plan(ensayo["ciclo_id"], ensayo["lunes"], ensayo["ubicacion_nombre"])
+      st.session_state[clave] = {
+          "ciclo_id": ensayo["ciclo_id"], "consultado_en": instante, "plan": plan,
       }
     ensayo["ubicacion_nombre"] = str(plan.get("ubicacion") or ensayo["ubicacion_nombre"])
     ensayo["pausado"] = str(plan.get("estado") or "ACTIVO") == "PAUSADO"
     ensayo["motivo_pausa"] = str(plan.get("motivo_pausa") or "")
     if ensayo["pausado"]:
       ensayo["votacion_abierta"] = False
-    return ensayo
   except SupabaseStorageOperationError:
-    # Si la consulta temporal falla, se muestra la planificación calculada, pero
-    # no se permite guardar un voto hasta recuperar la base segura.
-    ensayo["pausado"] = False
-    ensayo["motivo_pausa"] = ""
-    return ensayo
+    ensayo.update(votacion_abierta=False, plan_disponible=False)
+  return ensayo
 
 
 # --- PERSISTENCIA Y CARGA DE ACTUACIONES / BOLOS (CON GOOGLE SHEETS) ---
@@ -2563,9 +2604,8 @@ if not st.session_state.usuario_autenticado:
     st.markdown(
         """
         <div class="access-intro">
-          <span>ÁREA PRIVADA</span>
           <h2>Acceso Safarers</h2>
-          <p>Selecciona tu usuario y entra al espacio del grupo.</p>
+          <p>Elige tu nombre e introduce tu contraseña.</p>
         </div>
         """,
         unsafe_allow_html=True,
@@ -2584,8 +2624,10 @@ if not st.session_state.usuario_autenticado:
           "Contraseña de Acceso",
           type="password",
           placeholder="Introduce tu contraseña",
+          autocomplete="current-password",
+          key="contrasena_acceso_safara",
       )
-      iniciar_sesion = st.form_submit_button("ENTRAR A SAFARA")
+      iniciar_sesion = st.form_submit_button("ENTRAR A SAFARA", use_container_width=True)
 
     if iniciar_sesion:
       bloqueado_hasta = st.session_state.bloqueado_hasta
@@ -2630,7 +2672,7 @@ if not st.session_state.usuario_autenticado:
 
     if not st.session_state.mostrar_recuperacion:
       if st.button(
-          "¿Has olvidado la contraseña?",
+          "Recuperar contraseña",
           key="btn_recuperar_toggle",
       ):
         st.session_state.mostrar_recuperacion = True
@@ -2851,84 +2893,154 @@ usuario_actual = st.session_state.usuario_autenticado
 # Administración. Nunca se ejecuta al entrar: el acceso solo valida la cuenta
 # y muestra la pantalla de trabajo sin depender de servicios externos.
 
-hoy_act = datetime.datetime.now(ZoneInfo("Europe/Madrid")).date()
+def fase_semanal(ahora):
+  ensayo = informacion_ensayo(ahora)
+  visible = informacion_ensayo_visible(ahora)
+  return ensayo["ciclo_id"], ensayo["votacion_abierta"], visible["ciclo_id"]
 
-primer_bolo_conf = None
-if "actuaciones" in st.session_state and isinstance(
-    st.session_state.actuaciones, list
-):
-  for a in st.session_state.actuaciones:
-    f_act = a.get("fecha")
-    if isinstance(f_act, str):
-      try:
-        f_act = datetime.date.fromisoformat(f_act)
-      except:
-        f_act = hoy_act
 
-    votos_bolo = obtener_todos_votos_encuesta(f"bolo_{a['id']}")
-    conf_cnt = (
-        len(votos_bolo[votos_bolo["respuesta"] == "SI"])
-        if not votos_bolo.empty
-        else 0
+def siguiente_bolo_confirmado(ahora):
+  candidatos = []
+  for bolo in st.session_state.get("actuaciones", []):
+    estado = str(bolo.get("estado", "")).upper()
+    if estado == "ANULADA":
+      continue
+    try:
+      texto_fecha = str(bolo.get("fecha"))
+      if "/" in texto_fecha:
+        fecha = datetime.datetime.strptime(texto_fecha, "%d/%m/%Y").date()
+      else:
+        fecha = datetime.date.fromisoformat(texto_fecha[:10])
+    except ValueError:
+      continue
+    hora_texto = str(bolo.get("hora") or "").strip()
+    m = re.search(r"\b([01]?\d|2[0-3]):([0-5]\d)(?!\d)", hora_texto)
+    hora = datetime.time(int(m[1]), int(m[2])) if m else datetime.time(23, 59)
+    if datetime.datetime.combine(fecha, hora, tzinfo=ahora.tzinfo) < ahora:
+      continue
+    if estado != "CONFIRMADA":
+      votos = obtener_todos_votos_encuesta(f"bolo_{bolo['id']}")
+      if votos.empty or int(votos["respuesta"].eq("SI").sum()) < QUORUM_BOLO_MINIMO:
+        continue
+    candidatos.append((fecha, hora, bolo))
+  return min(candidatos, key=lambda item: (item[0], item[1]), default=None)
+
+
+@st.fragment(run_every="15s")
+def mostrar_recordatorio_superior():
+  ahora = datetime.datetime.now(ZoneInfo("Europe/Madrid"))
+  fase = fase_semanal(ahora)
+  if fase != st.session_state.get("_fase_semanal_dibujada"):
+    if st.session_state.get("seccion_principal_safara") == "Nuestras Movidas":
+      recargar_votos_sin_bloquear()
+      st.rerun()
+    st.session_state["_fase_semanal_dibujada"] = fase
+  siguiente = siguiente_bolo_confirmado(ahora)
+  if siguiente:
+    fecha, _, bolo = siguiente
+    titulo = escapar_html(str(bolo.get("titulo") or "Actuación")[:52])
+    hora = escapar_html(str(bolo.get("hora") or "").strip())
+    lugar = escapar_html(str(bolo.get("lugar") or "")[:28])
+    detalle = " · ".join(x for x in (fecha.strftime("%d/%m"), hora, lugar) if x)
+    texto = f"**Próximo bolo · {titulo}**  \n{detalle} ›"
+    destino = "Agenda & Bolos"
+  else:
+    ensayo = resolver_ensayo_actual(ahora, recordatorio=True)
+    encabezado = "Ensayo de hoy" if ensayo["fecha"] == ahora.date() else "Próximo ensayo"
+    lugar = escapar_html(ensayo["ubicacion_nombre"]) if ensayo["plan_disponible"] else "Sede por comprobar"
+    horario = f"{ensayo['fecha']:%d/%m} · {ensayo['hora']}"
+    if ensayo["pausado"]:
+      texto = f"**Ensayo en pausa**  \n{ensayo['fecha']:%d/%m} ›"
+    else:
+      texto = f"**{encabezado} · {lugar}**  \n{horario} · ¡Y luego se cena! ›"
+    destino = "Nuestras Movidas"
+  if st.button(
+      texto, key="recordatorio_safara", type="primary" if siguiente else "secondary",
+      use_container_width=True,
+  ):
+    st.session_state["_destino_recordatorio_safara"] = destino
+    st.rerun()
+
+
+@st.fragment(run_every="30s")
+def mostrar_puntuacion_safarers(usuario):
+  st.markdown("#### Puntuación asistencia Safarers")
+  storage = obtener_almacenamiento_google() if usar_almacenamiento_google() else None
+  if not usar_almacenamiento_supabase(storage):
+    st.caption("La puntuación estará disponible al recuperar la base segura.")
+    return
+  lectura = cargar_puntuacion_asistencia_remota(storage)
+  if lectura.get("disponible"):
+    st.session_state.puntuacion_asistencia_ultima = lectura["puntos"]
+  puntos = st.session_state.get("puntuacion_asistencia_ultima", [])
+  if not puntos:
+    st.caption("La puntuación se está actualizando." if not lectura.get("disponible") else "Todavía no hay puntos para mostrar.")
+    return
+  por_nombre = {p["nombre"]: p for p in puntos}
+  propios = por_nombre.get(usuario)
+  if propios:
+    esta_semana = int((propios.get("semanas") or [0])[-1])
+    st.caption(f"Tus puntos · {int(propios['puntos'])} · +{esta_semana} esta semana")
+  if not st.toggle("Ver evolución", key="abrir_evolucion_safara"):
+    return
+  nombres = sorted(por_nombre, key=str.casefold)
+  persona = st.selectbox("Safarer", nombres, index=nombres.index(usuario) if usuario in nombres else 0,
+                         key="selector_puntuacion_asistencia")
+  datos = por_nombre[persona]
+  semanas = [int(p) for p in datos.get("semanas", [0, 0, 0, 0])]
+  lunes = datetime.datetime.now(ZoneInfo("Europe/Madrid")).date()
+  lunes -= datetime.timedelta(days=lunes.weekday())
+  maximo = max(1, *semanas)
+  barras = []
+  for i, puntos_semana in enumerate(semanas):
+    fecha = lunes - datetime.timedelta(weeks=3 - i)
+    barras.append(
+        f'<div class="safara-score-week">{fecha:%d/%m}'
+        f'<progress max="{maximo}" value="{puntos_semana}" aria-label="Semana del {fecha:%d/%m}"></progress>'
+        f'{puntos_semana} pt</div>'
+    )
+  st.markdown('<div class="safara-score-bars">' + "".join(barras) + '</div>', unsafe_allow_html=True)
+  st.caption(f"{int(datos['puntos'])} puntos en total · {int(datos['ensayos'])} ensayos · "
+             f"{int(datos['actuaciones'])} bolos. Evolución por semana de confirmación.")
+
+
+st.session_state["_fase_semanal_dibujada"] = fase_semanal(datetime.datetime.now(ZoneInfo("Europe/Madrid")))
+
+with st.container(key="cabecera_safara"):
+  col_head_left, col_head_right = st.columns([3, 1])
+  with col_head_right:
+    if st.button("¡Me piro!", key="btn_logout_piro"):
+      cerrar_sesion_navegador()
+      st.session_state.mostrar_recuperacion = False
+      st.rerun()
+
+  src_avatar = (
+      url_recurso_visual(logo_fuego_file) if logo_fuego_file else None
+  )
+  fecha_hoy_str = obtener_fecha_espanol()
+
+  with col_head_left:
+    img_html = (
+        f'<img src="{src_avatar}" />'
+        if src_avatar
+        else '<span style="font-size:20px; color:#E74C3C; font-weight:800;">S</span>'
+    )
+    st.markdown(
+        f"""
+          <div style="display: flex; align-items: center; gap: 15px; padding: 5px 0;">
+              <div style="width: 50px; height: 50px; border-radius: 50%; background: #0D0D0D; border: 2px solid #E74C3C; display: flex; align-items: center; justify-content: center; overflow: hidden;">
+                  {img_html}
+              </div>
+              <div>
+                  <h3 style="margin: 0; font-size: 18px; color: #FFFFFF;">¡Hola, {escapar_html(usuario_actual)}!</h3>
+                  <p style="margin: 0; font-size: 12px; color: #AAAAAA;">{fecha_hoy_str}</p>
+              </div>
+          </div>
+      """,
+        unsafe_allow_html=True,
     )
 
-    if (
-        a.get("estado") == "CONFIRMADA" or conf_cnt >= QUORUM_BOLO_MINIMO
-    ) and f_act >= hoy_act:
-      primer_bolo_conf = a
-      break
-
-if primer_bolo_conf:
-  txt_ticker = f"🚨 ATENCIÓN SAFARA • Próximo Bolo: {primer_bolo_conf['titulo']} ({primer_bolo_conf['lugar']}) • ¡Confirma tu asistencia en la Agenda! 🔥"
-else:
-  txt_ticker = (
-      "🚨 ATENCIÓN SAFARA • Próximos ensayos y eventos disponibles en la"
-      " agenda. ¡Somos Fuego! 🔥"
-  )
-
-st.markdown(
-    f"""
-    <div class="ticker-container">
-        <div class="ticker-text">{escapar_html(txt_ticker)}</div>
-    </div>
-""",
-    unsafe_allow_html=True,
-)
-
-col_head_left, col_head_right = st.columns([3, 1])
-with col_head_right:
-  st.markdown('<div class="btn-logout-discreto">', unsafe_allow_html=True)
-  if st.button("⏻ ¡Me pirooooo!", key="btn_logout_piro"):
-    cerrar_sesion_navegador()
-    st.session_state.mostrar_recuperacion = False
-    st.rerun()
-  st.markdown("</div>", unsafe_allow_html=True)
-
-src_avatar = (
-    url_recurso_visual(logo_fuego_file) if logo_fuego_file else None
-)
-fecha_hoy_str = obtener_fecha_espanol()
-
-with col_head_left:
-  img_html = (
-      f'<img src="{src_avatar}" />'
-      if src_avatar
-      else '<span style="font-size:20px; color:#E74C3C; font-weight:800;">S</span>'
-  )
-  st.markdown(
-      f"""
-        <div style="display: flex; align-items: center; gap: 15px; padding: 5px 0;">
-            <div style="width: 50px; height: 50px; border-radius: 50%; background: #0D0D0D; border: 2px solid #E74C3C; display: flex; align-items: center; justify-content: center; overflow: hidden;">
-                {img_html}
-            </div>
-            <div>
-                <h3 style="margin: 0; font-size: 18px; color: #FFFFFF;">¡Hola, {escapar_html(usuario_actual)}!</h3>
-                <p style="margin: 0; font-size: 12px; color: #AAAAAA;">{fecha_hoy_str}</p>
-            </div>
-        </div>
-    """,
-      unsafe_allow_html=True,
-  )
+mostrar_recordatorio_superior()
 
 st.markdown(
     f'<div class="frase-chapa-badge">"{random.choice(FRASES_SAFARA)}"</div>',
@@ -2968,89 +3080,49 @@ if seccion_activa == "Nuestras Movidas":
           unsafe_allow_html=True,
       )
 
-  ensayo_info = resolver_ensayo_actual()
-  ensayo_info["url_maps"] = UBICACIONES_ENSAYO.get(ensayo_info["ubicacion_nombre"], "")
-  # El historial no altera la encuesta activa. Se consulta de forma explícita
-  # para que el acceso diario no quede esperando operaciones históricas.
-  historial_ensayos = []
-  fecha_ens_str = (
-      ensayo_info["fecha"].strftime("%d/%m/%Y")
-      if isinstance(ensayo_info["fecha"], datetime.date)
-      else str(ensayo_info["fecha"])
-  )
-
-  df_votos_ensayo = obtener_todos_votos_encuesta("ensayo_proximo")
-  confirmados_list = (
-      df_votos_ensayo[df_votos_ensayo["respuesta"] == "SI"][
-          "usuario_id"
-      ].tolist()
-      if not df_votos_ensayo.empty
-      else []
-  )
-  num_confirmados = len(confirmados_list)
-
-  counts = {
-      "Repenike": 0,
-      "Caja": 0,
-      "Surdo": 0,
-      "Surdo de contra": 0,
-      "Ganza (bailarinas)": 0,
-  }
-  for c_user in confirmados_list:
-    u_inst = st.session_state.usuarios_registrados.get(c_user, {}).get(
-        "instrumento", "Repenike"
-    )
-    if u_inst in counts:
-      counts[u_inst] += 1
-
-  ensayo_confirmado = (
-      num_confirmados >= QUORUM_ENSAYO_MINIMO
-      and counts["Repenike"] >= 1
-      and counts["Caja"] >= 1
-  )
-  badge_estado_ens = (
-      "🟢 CONFIRMADO" if ensayo_confirmado else "🟡 PENDIENTE DE QUÓRUM"
-  )
-  color_badge_ens = "#2ECC71" if ensayo_confirmado else "#E74C3C"
-
-  st.markdown(
-      f"""
-        <div style="background: linear-gradient(145deg, #180E00 0%, #0D0D0D 100%); border: 2px solid #E74C3C; border-radius: 18px; padding: 18px; text-align: center; margin-bottom: 15px;">
-            <span style="background: {color_badge_ens}; color: #000; padding: 4px 10px; border-radius: 8px; font-size: 11px; font-weight: 800;">{badge_estado_ens}</span>
-            <h3 style="color: #FFFFFF; margin: 10px 0 4px 0; font-size: 18px;">PRÓXIMO ENSAYO</h3>
-            <p style="font-size: 15px; margin: 4px 0;"><b>Fecha:</b> {fecha_ens_str} ({ensayo_info['hora']})</p>
-            <p style="font-size: 14px; margin: 4px 0;"><b>Ubicación:</b> {ensayo_info['ubicacion_nombre']}</p>
-            <div style="margin-top: 10px;">
-                <a href="{ensayo_info['url_maps']}" target="_blank" style="background: #E74C3C; color: #FFF; padding: 8px 16px; border-radius: 10px; font-weight: 800; text-decoration: none; display: inline-block;">
-                    Ver Ubicación en Google Maps 📍
-                </a>
-            </div>
-        </div>
-    """,
-      unsafe_allow_html=True,
-  )
-
-  if ensayo_info.get("pausado"):
-    motivo_pausa = ensayo_info.get("motivo_pausa") or "Pausa programada por Administración."
-    st.info(f"Esta semana no hay ensayo. {motivo_pausa}")
-  elif ensayo_info["votacion_abierta"]:
-    voto_ens_actual = obtener_voto_usuario("ensayo_proximo", usuario_actual)
-    if not voto_ens_actual:
-      st.markdown(
-          """
-            <div style="text-align: center; margin: 15px 0 10px 0;">
-                <h4 style="color: #FFFFFF; font-size: 16px; margin-bottom: 2px;">¿Le damos caña este viernes?</h4>
-                <p style="font-size: 12px; color: #D9E2EC; margin-top: 0;">Elige directamente uno de los logos.</p>
-            </div>
-        """,
-          unsafe_allow_html=True,
-      )
-
-    render_control_encuesta_en_vivo(
-        "ensayo_proximo", usuario_actual, "encuesta_ensayo_actual"
-    )
+  ahora_semana = datetime.datetime.now(ZoneInfo("Europe/Madrid"))
+  ensayo_info = resolver_ensayo_actual(ahora_semana)
+  ensayo_visible = resolver_ensayo_actual(ahora_semana, recordatorio=True)
+  url_maps = UBICACIONES_ENSAYO.get(ensayo_visible["ubicacion_nombre"])
+  abierta = ensayo_info["votacion_abierta"]
+  if not ensayo_info["plan_disponible"]:
+    estado_semana = "La planificación se está actualizando."
+  elif ensayo_info["pausado"]:
+    estado_semana = ensayo_info["motivo_pausa"] or "Las encuestas están cerradas por pausa del ensayo."
+  elif not abierta:
+    estado_semana = "Las dos encuestas se abren el lunes a las 08:00."
   else:
-    st.info("La encuesta semanal está cerrada. El resultado queda guardado en el historial y la siguiente se abrirá el lunes a las 08:00.")
+    estado_semana = ""
+
+  st.markdown("### El viernes en SAFARA")
+  with st.container(key="viernes_safara"):
+    if estado_semana:
+      st.caption(estado_semana)
+    with st.container(border=True):
+      titulo_ensayo = "Ensayo de hoy" if ensayo_visible["fecha"] == ahora_semana.date() else "Próximo ensayo"
+      st.markdown(f"#### {titulo_ensayo}")
+      if ensayo_visible["pausado"]:
+        st.caption(f"{ensayo_visible['fecha']:%d/%m} · En pausa.")
+      else:
+        st.markdown(
+            f'<div class="safara-ensayo-meta">{ensayo_visible["fecha"]:%d/%m/%Y} · '
+            f'{escapar_html(ensayo_visible["hora"])} · {escapar_html(ensayo_visible["ubicacion_nombre"])}</div>',
+            unsafe_allow_html=True,
+        )
+        if url_maps:
+          st.link_button("Ver ubicación", url_maps)
+      if abierta:
+        render_control_encuesta_en_vivo(
+            "ensayo_proximo", usuario_actual, "encuesta_ensayo_actual"
+        )
+    with st.container(border=True):
+      st.markdown("#### ¿Hoy se cena después del ensayo?")
+      if abierta:
+        render_control_encuesta_en_vivo(
+            "cena_proxima", usuario_actual, "encuesta_cena_actual"
+        )
+      else:
+        st.caption("Votación cerrada.")
 
   if st.button("Consultar historial de ensayos", key="consultar_historial_ensayos"):
     historial_ensayos = sincronizar_historial_ensayos()
@@ -3072,56 +3144,6 @@ if seccion_activa == "Nuestras Movidas":
       st.dataframe(historial_visible[columnas_historial], use_container_width=True)
     else:
       st.info("Aún no hay ensayos cerrados en el historial.")
-
-  st.markdown("#### Puntuación asistencia Safarers")
-  st.caption(
-      "Confirmar un ensayo suma 1 punto y confirmar un bolo suma 2. "
-      "Si cambias tu voto a «No puedo», se actualiza automáticamente."
-  )
-  storage_puntos = obtener_almacenamiento_google() if usar_almacenamiento_google() else None
-  if not usar_almacenamiento_supabase(storage_puntos):
-    st.info("La puntuación estará disponible al recuperar la base segura.")
-  else:
-    lectura_puntos = cargar_puntuacion_asistencia_remota(storage_puntos)
-    if lectura_puntos.get("disponible"):
-      st.session_state.puntuacion_asistencia_ultima = lectura_puntos["puntos"]
-    puntos = st.session_state.get("puntuacion_asistencia_ultima", [])
-    if not lectura_puntos.get("disponible"):
-      st.caption(
-          "La puntuación se está actualizando; el resto de la aplicación sigue disponible."
-      )
-    opciones_puntos = {
-        f"{item['nombre']} · {int(item['puntos'])} puntos": item
-        for item in puntos
-    }
-    if opciones_puntos:
-      etiqueta_puntos = st.selectbox(
-          "Consulta la puntuación de un Safarer",
-          list(opciones_puntos),
-          key="selector_puntuacion_asistencia",
-      )
-      detalle_puntos = opciones_puntos[etiqueta_puntos]
-      st.success(
-          f"{detalle_puntos['nombre']}: {int(detalle_puntos['puntos'])} puntos "
-          f"({int(detalle_puntos['ensayos'])} ensayos · "
-          f"{int(detalle_puntos['actuaciones'])} actuaciones)."
-      )
-
-  st.markdown("---")
-
-  st.markdown(
-      """
-        <div style="background: linear-gradient(145deg, #12141a 0%, #1a0f00 100%); border: 1px solid #E74C3C; border-radius: 16px; padding: 16px; text-align: center; margin-bottom: 12px;">
-            <h4 style="color: #FFFFFF; margin: 0; font-size: 15px;">¿HOY SE CENA DESPUÉS DEL ENSAYO?</h4>
-            <p style="font-size: 13px; color: #FFD700; font-style: italic; font-weight: 600; margin-top: 4px; margin-bottom: 0;">Encuesta semanal permanente · ¡Aquí se viene a lo que se viene!</p>
-        </div>
-    """,
-      unsafe_allow_html=True,
-  )
-
-  render_control_encuesta_en_vivo(
-      "cena_proxima", usuario_actual, "encuesta_cena_actual"
-  )
 
   st.markdown("---")
 
@@ -3242,6 +3264,9 @@ if seccion_activa == "Nuestras Movidas":
       else:
         st.error("Por favor, escribe un mensaje antes de enviar.")
 
+  st.divider()
+  mostrar_puntuacion_safarers(usuario_actual)
+
 # ==============================================================================
 # --- PESTAÑA 2: AGENDA & BOLOS (ENCUESTAS HORIZONTALES SIN REDIRECCIÓN) ------
 # ==============================================================================
@@ -3310,7 +3335,7 @@ if seccion_activa == "Agenda & Bolos":
 
       st.markdown(
           f"""
-            <div style="background: #12141a; border: {border_card}; border-radius: 16px; padding: 18px; margin-bottom: 12px;">
+            <div style="background: #1e1b22; border: {border_card}; border-radius: 13px; padding: 15px; margin-bottom: 10px;">
                 <span style="background: {color_badge}; color: #000; padding: 3px 8px; border-radius: 6px; font-size: 10px; font-weight: 800;">{estado_badge}</span>
                 <h3 style="color: #FFFFFF; margin: 8px 0 4px 0; font-size: 18px;">{titulo_ev_html}</h3>
                 <p style="font-size: 14px; margin: 4px 0; color: #DDD;">📅 <b>Fecha:</b> {escapar_html(f_ev_str)} ({hora_ev_html})</p>
@@ -3382,9 +3407,12 @@ if seccion_activa == "Caja & Finanzas":
 
   st.write("")
 
-  tab_sub_reg, tab_sub_hist = st.tabs(["Registrar Gasto", "Historial de Gastos"])
+  seccion_finanzas = st.radio(
+      "Gastos", ["Registrar gasto", "Historial de gastos"],
+      horizontal=True, label_visibility="collapsed", key="seccion_finanzas",
+  )
 
-  with tab_sub_reg:
+  if seccion_finanzas == "Registrar gasto":
     # Los campos viven en un formulario: editar importe, fecha o adjunto no
     # vuelve a ejecutar toda la aplicación hasta la confirmación final.
     with st.form("form_registrar_gasto", border=False):
@@ -3517,7 +3545,7 @@ if seccion_activa == "Caja & Finanzas":
           else:
             st.error("No se ha podido guardar el gasto. Inténtalo de nuevo.")
 
-  with tab_sub_hist:
+  else:
     @st.fragment(run_every="15s")
     def mostrar_historial_gastos():
       st.markdown("#### Historial de gastos")
@@ -3704,6 +3732,7 @@ if seccion_activa == "Administración":
               if plan_guardado:
                 st.session_state.pop("_historial_ensayos_cache", None)
                 st.session_state.pop("_plan_ensayo_actual_cache", None)
+                st.session_state.pop("_plan_ensayo_proximo_cache", None)
                 registrar_auditoria("plan_ensayo_actualizado", usuario_actual)
                 st.success("Plan semanal actualizado. La siguiente semana continuará la alternancia correcta.")
                 st.rerun()
@@ -4239,13 +4268,8 @@ if seccion_activa == "Administración":
 
 st.divider()
 
-logo_delante_file = buscar_logo_delante()
-if logo_delante_file:
-  html_pie = render_logo_png(logo_delante_file, width=170)
-  if html_pie:
-    st.markdown(html_pie, unsafe_allow_html=True)
-
+html_pie = render_logo_png(logo_delante_file, width=170) or ""
 st.markdown(
-    '<div class="somos-fuego-footer">SOMOS FUEGO</div>', unsafe_allow_html=True
+    f'<div class="safara-footer">{html_pie}<div class="somos-fuego-footer">SOMOS FUEGO</div></div>',
+    unsafe_allow_html=True,
 )
-

@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 ZONA_HORARIA = ZoneInfo("Europe/Madrid")
 HORA_APERTURA_LUNES = dt.time(8, 0)
 HORA_CIERRE_VIERNES = dt.time(19, 30)
+HORA_CAMBIO_RECORDATORIO = dt.time(21, 30)
 HORA_ENSAYO_VISIBLE = "19:30h"
 QUORUM_ENSAYO_MINIMO = 6
 
@@ -66,6 +67,18 @@ def informacion_ensayo(ahora: dt.datetime | None = None) -> dict[str, Any]:
         "votacion_abierta": apertura <= local < cierre,
         "cierre": cierre,
     }
+
+
+def informacion_ensayo_visible(ahora: dt.datetime | None = None) -> dict[str, Any]:
+    """Adelanta el aviso desde el viernes a las 21:30 sin abrir las encuestas."""
+    local = ahora_madrid(ahora)
+    actual = informacion_ensayo(local)
+    cambio = dt.datetime.combine(actual["fecha"], HORA_CAMBIO_RECORDATORIO, tzinfo=ZONA_HORARIA)
+    if local < cambio:
+        return actual
+    siguiente_lunes = actual["lunes"] + dt.timedelta(days=7)
+    apertura = dt.datetime.combine(siguiente_lunes, HORA_APERTURA_LUNES, tzinfo=ZONA_HORARIA)
+    return {**informacion_ensayo(apertura), "votacion_abierta": False}
 
 
 def ciclos_que_deben_cerrarse(ahora: dt.datetime | None = None) -> list[dict[str, Any]]:

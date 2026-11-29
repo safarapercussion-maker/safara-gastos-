@@ -7,6 +7,7 @@ from safara_ensayos import (
     UBICACION_ZIZUR,
     ciclos_que_deben_cerrarse,
     informacion_ensayo,
+    informacion_ensayo_visible,
     resultado_quorum,
 )
 
@@ -33,6 +34,23 @@ class CicloEnsayosTests(unittest.TestCase):
         info = informacion_ensayo(dt.datetime(2026, 11, 20, 19, 30, tzinfo=MADRID))
         self.assertFalse(info["votacion_abierta"])
         self.assertEqual(info["hora"], "19:30h")
+
+    def test_recordatorio_cambia_el_viernes_despues_del_cierre(self):
+        antes = dt.datetime(2026, 11, 27, 21, 29, tzinfo=MADRID)
+        despues = antes + dt.timedelta(minutes=1)
+        self.assertEqual(informacion_ensayo_visible(antes)["ubicacion_nombre"], UBICACION_BARA)
+        self.assertEqual(informacion_ensayo_visible(despues)["ubicacion_nombre"], UBICACION_ZIZUR)
+        self.assertFalse(informacion_ensayo(despues)["votacion_abierta"])
+        self.assertFalse(informacion_ensayo_visible(despues)["votacion_abierta"])
+
+    def test_preview_del_lunes_no_abre_antes_de_las_ocho(self):
+        antes = dt.datetime(2026, 11, 30, 7, 59, tzinfo=MADRID)
+        apertura = antes + dt.timedelta(minutes=1)
+        self.assertEqual(informacion_ensayo_visible(antes)["fecha"], dt.date(2026, 12, 4))
+        self.assertEqual(informacion_ensayo(antes)["ciclo_id"], "2026-W48")
+        self.assertFalse(informacion_ensayo(antes)["votacion_abierta"])
+        self.assertEqual(informacion_ensayo(apertura)["ciclo_id"], "2026-W49")
+        self.assertTrue(informacion_ensayo(apertura)["votacion_abierta"])
 
     def test_quorum_exige_personas_repenike_y_caja(self):
         self.assertEqual(resultado_quorum(6, 1, 1), "CONFIRMADO")

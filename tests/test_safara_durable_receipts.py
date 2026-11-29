@@ -21,8 +21,8 @@ class DurableReceiptTests(unittest.TestCase):
         self.assertIn("octet_length(contenido) between 1 and 10485760", MIGRATION_SOURCE)
 
     def test_expense_is_protected_and_drive_is_background_work(self):
-        ticket_form = APP_SOURCE.split('with tab_sub_reg:', 1)[1].split(
-            'with tab_sub_hist:', 1
+        ticket_form = APP_SOURCE.split('if seccion_finanzas == "Registrar gasto":', 1)[1].split(
+            'def mostrar_historial_gastos():', 1
         )[0]
         saved = ticket_form.index("crear_gasto_con_justificante_pendiente")
         scheduled = ticket_form.index("actualizar_informes_y_copias_en_segundo_plano()")
@@ -32,15 +32,15 @@ class DurableReceiptTests(unittest.TestCase):
         self.assertIn("REINTENTAR JUSTIFICANTES PENDIENTES", APP_SOURCE)
 
     def test_ticket_form_never_falls_back_to_the_legacy_writer(self):
-        ticket_form = APP_SOURCE.split('with tab_sub_reg:', 1)[1].split(
-            'with tab_sub_hist:', 1
+        ticket_form = APP_SOURCE.split('if seccion_finanzas == "Registrar gasto":', 1)[1].split(
+            'def mostrar_historial_gastos():', 1
         )[0]
         self.assertNotIn("guardar_gastos_persistentes()", ticket_form)
         self.assertIn("la base segura de Supabase no está disponible", ticket_form)
 
     def test_ticket_registration_requests_a_safe_google_report_refresh(self):
-        ticket_form = APP_SOURCE.split('with tab_sub_reg:', 1)[1].split(
-            'with tab_sub_hist:', 1
+        ticket_form = APP_SOURCE.split('if seccion_finanzas == "Registrar gasto":', 1)[1].split(
+            'def mostrar_historial_gastos():', 1
         )[0]
         self.assertIn("actualizar_informes_y_copias_en_segundo_plano()", ticket_form)
 

@@ -53,7 +53,7 @@ class VoteCommitmentScoringTests(unittest.TestCase):
         self.assertIn("v.respuesta = 'SI'", section)
         self.assertIn("v.actualizado_en >= c.activada_en", section)
         self.assertIn("v.encuesta_id = 'ensayo_proximo'", section)
-        self.assertIn("v.encuesta_id like 'bolo_%'", section)
+        self.assertIn("starts_with(v.encuesta_id, 'bolo_')", section)
         self.assertNotIn("cena_proxima", section)
 
 

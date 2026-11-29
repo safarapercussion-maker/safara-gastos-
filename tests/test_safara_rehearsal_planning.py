@@ -25,14 +25,19 @@ class RehearsalPlanningTests(unittest.TestCase):
         source = STORAGE[start:end]
         self.assertIn("estado='ACTIVO'", source)
         self.assertIn("order by lunes desc", source)
-        self.assertIn("Baragazte (Barañain)", source)
-        self.assertIn("Gaztetxe de Zizur", source)
+        self.assertIn("self._sede_siguiente", source)
+        preview = STORAGE.split("def prever_plan_ensayo", 1)[1].split(
+            "def obtener_o_crear_plan_ensayo", 1
+        )[0]
+        self.assertIn("estado='ACTIVO'", preview)
+        self.assertIn("self._sede_siguiente", preview)
+        self.assertNotIn("insert into", preview.lower())
 
     def test_points_are_derived_from_current_affirmative_votes(self):
         self.assertIn("def obtener_puntuacion_asistencia", STORAGE)
         self.assertIn("v.respuesta = 'SI'", STORAGE)
         self.assertIn("v.encuesta_id = 'ensayo_proximo'", STORAGE)
-        self.assertIn("v.encuesta_id like 'bolo_%'", STORAGE)
+        self.assertIn("starts_with(v.encuesta_id, 'bolo_')", STORAGE)
         self.assertIn("2 * count(*)", STORAGE)
 
     def test_administration_exposes_manual_plan_but_not_manual_points(self):

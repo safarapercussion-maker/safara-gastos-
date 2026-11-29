@@ -42,7 +42,7 @@ class BootSequenceTests(unittest.TestCase):
     def test_login_does_not_open_google_before_the_person_uses_the_app(self):
         marker = "usuario_actual = st.session_state.usuario_autenticado"
         section = APP_SOURCE.split(marker, 1)[1].split(
-            'hoy_act = datetime.datetime.now', 1
+            'def fase_semanal(', 1
         )[0]
         self.assertNotIn("actualizar_informes_y_copias_en_segundo_plano()", section)
         self.assertIn("Nunca se ejecuta al entrar", section)

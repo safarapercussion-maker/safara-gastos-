@@ -595,10 +595,23 @@ st.markdown(
         box-shadow: 0 2px 8px rgba(176, 30, 16, 0.3) !important;
     }}
 
-    .st-key-btn_logout_piro {{ align-self:flex-end; margin-inline-start:auto; }}
+    [data-testid="stMainBlockContainer"]:has(.st-key-cabecera_safara),
+    .block-container:has(.st-key-cabecera_safara) {{
+        padding-top:max(20px, env(safe-area-inset-top)) !important;
+    }}
+    .st-key-cabecera_safara div[data-testid="stHorizontalBlock"] {{
+        flex-wrap:nowrap !important; gap:8px !important; align-items:flex-start;
+    }}
+    .st-key-cabecera_safara div[data-testid="stColumn"] {{
+        width:auto !important; min-width:0 !important; flex:1 1 0 !important;
+    }}
+    .st-key-cabecera_safara div[data-testid="stColumn"]:has(.st-key-btn_logout_piro) {{
+        flex:0 0 auto !important;
+    }}
+    .st-key-btn_logout_piro {{ align-self:flex-end; }}
     .st-key-btn_logout_piro button {{
-        background:#191318cf !important; border:1px solid #89515e !important;
-        border-radius:8px !important; padding:0 10px !important; width:auto !important;
+        background:rgba(29,20,27,.65) !important; border:1px solid rgba(211,138,154,.58) !important;
+        border-radius:8px !important; padding:0 8px !important; width:auto !important;
         min-height:44px !important; margin:0 !important; box-shadow:none !important;
         text-transform:none !important; letter-spacing:0 !important;
     }}
@@ -606,16 +619,28 @@ st.markdown(
         color:#e9cfd7 !important; font-size:.76rem !important; white-space:nowrap;
     }}
     .st-key-btn_logout_piro button:hover {{ background:#442431 !important; border-color:#fa9e9b !important; }}
-    .safara-cabecera {{ display:flex; align-items:center; gap:14px; min-width:0; }}
+    .safara-cabecera {{ display:flex; align-items:center; gap:clamp(8px,2.5vw,14px); min-width:0; }}
+    .safara-cabecera-copy {{ min-width:0; }}
     .safara-cabecera-logo {{
-        width:clamp(62px,16vw,86px); aspect-ratio:1; flex:none; overflow:hidden;
+        width:clamp(54px,16vw,80px); aspect-ratio:1; flex:none; overflow:hidden;
         display:grid; place-items:center; border-radius:50%; padding:6px;
-        background:radial-gradient(circle at 50% 33%,#5b2232,#130b10 74%);
-        border:2px solid #f37d6e; box-shadow:inset 0 2px 5px #ff9a793d,0 4px 0 #712834,0 0 19px #e34b4c66;
+        background:radial-gradient(circle,rgba(95,25,41,.34),rgba(21,10,16,.55) 74%);
+        border:2px solid rgba(247,122,109,.88); box-shadow:0 0 10px rgba(232,74,74,.36);
     }}
-    .safara-cabecera-logo img {{ width:100%; height:100%; object-fit:contain; filter:brightness(1.35) saturate(1.15); }}
-    .safara-cabecera h3 {{ margin:0 !important; padding:0 !important; color:#fff4ef !important; overflow-wrap:anywhere; font-size:clamp(.98rem,4.3vw,1.25rem) !important; }}
-    .safara-cabecera p {{ margin:3px 0 0 !important; color:#d7cbd1 !important; font-size:.8rem; }}
+    .safara-cabecera-logo img {{ width:100%; height:100%; object-fit:contain; filter:brightness(1.17) saturate(1.1); }}
+    .safara-cabecera h3 {{ margin:0 !important; padding:0 !important; color:#fff4ef !important; overflow-wrap:anywhere; font-size:clamp(.88rem,3.85vw,1.18rem) !important; line-height:1.23 !important; }}
+    .safara-cabecera p {{ margin:3px 0 0 !important; color:#ded1d7 !important; font-size:.74rem; line-height:1.25; }}
+    .frase-chapa-badge.safara-frase-cabecera {{
+        max-width:40ch; margin:0 auto; padding:4px 2px 8px; line-height:1.45;
+        font-size:clamp(.73rem,3.4vw,.83rem); color:#ff8b81;
+        overflow-wrap:anywhere; text-shadow:0 1px 3px #13080d;
+    }}
+    @media (max-width:640px) {{
+        [data-testid="stMainBlockContainer"]:has(.st-key-cabecera_safara),
+        .block-container:has(.st-key-cabecera_safara) {{
+            padding-top:max(12px, env(safe-area-inset-top)) !important;
+        }}
+    }}
 
     /* Una única acción real por voto: logo + frase, sin recuadros ni botones
        adicionales. Se mantienen en una sola fila incluso en móvil. */
@@ -818,8 +843,8 @@ st.markdown(
 
     .st-key-recordatorio_safara button {{
         justify-content:start !important; min-height:46px !important; margin:0 !important;
-        padding:8px 12px !important; border:1px solid #a96576 !important;
-        border-radius:10px !important; background:linear-gradient(100deg,#552137,#231a24) !important;
+        padding:8px 12px !important; border:1px solid rgba(219,142,165,.67) !important;
+        border-radius:10px !important; background:linear-gradient(100deg,rgba(89,30,55,.63),rgba(36,23,34,.67)) !important;
         box-shadow:none !important; text-transform:none !important; letter-spacing:0 !important;
         overflow:hidden;
     }}
@@ -828,7 +853,7 @@ st.markdown(
         font-size:.8rem !important; margin:0; white-space:normal; overflow-wrap:anywhere;
     }}
     .st-key-recordatorio_safara button[kind="primary"] {{
-        background:linear-gradient(100deg,#751d37,#9e352e) !important; border-color:#fa9084 !important;
+        background:linear-gradient(100deg,rgba(118,28,55,.72),rgba(135,43,41,.62)) !important; border-color:rgba(250,148,133,.83) !important;
     }}
     @media (prefers-reduced-motion: no-preference) {{
         .st-key-recordatorio_safara button p {{ animation:safara-aviso-entrada 2.4s ease-out both; }}
@@ -843,13 +868,15 @@ st.markdown(
     }}
     .st-key-seccion_principal_safara label[data-baseweb="radio"] {{
         margin:0 !important; min-height:44px; min-width:0; padding:5px 7px !important; align-self:stretch;
-        background:#1a171de8; border:1px solid #66535e; border-radius:8px; align-items:center;
+        background:rgba(23,21,27,.69); border:1px solid rgba(176,146,160,.55); border-radius:8px;
+        align-items:center; justify-content:center;
     }}
+    .st-key-seccion_principal_safara label[data-baseweb="radio"]:has(> input) > div:first-child {{ display:none; }}
     .st-key-seccion_principal_safara label[data-baseweb="radio"] p {{
         font-size:.78rem !important; text-shadow:none !important;
     }}
     .st-key-seccion_principal_safara label:has(input:checked) {{
-        background:#5a2438; border-color:#ef897f; box-shadow:inset 0 -2px #ef897f;
+        background:rgba(94,31,53,.68); border-color:#f2a194; box-shadow:inset 0 -2px rgba(239,137,127,.69);
     }}
     .st-key-seccion_principal_safara label:has(input:checked) p {{ color:#fff1e9 !important; }}
     .st-key-seccion_principal_safara label:has(input:focus-visible) {{ outline:2px solid #ffd1be; outline-offset:2px; }}
@@ -894,9 +921,10 @@ st.markdown(
     .safara-archivo-estado-anulada {{ color:#f1c478; }}
 
     .st-key-viernes_safara {{
-        background:linear-gradient(120deg,#2e1a26e8,#19171ce8); border-color:#8e5467 !important;
+        background:linear-gradient(120deg,rgba(48,22,35,.69),rgba(24,21,29,.72)); border-color:#8e5467 !important;
         border-radius:13px !important;
     }}
+    .st-key-viernes_safara:has(.fin-de-semana) {{ background:none; }}
     .st-key-viernes_safara .safara-viernes-titulo {{
         color:#fff3ec !important; font-family:'Cinzel',Georgia,serif !important;
         font-size:clamp(1.05rem,4.6vw,1.6rem) !important; padding:0 !important; margin:0 !important;
@@ -910,7 +938,7 @@ st.markdown(
         display:grid; gap:5px; color:#fff1ec; border-radius:12px;
     }}
     .safara-ensayo-tarjeta.fin-de-semana {{
-        background:linear-gradient(120deg,#221b24dc,#171419d6);
+        background:linear-gradient(120deg,rgba(38,24,37,.68),rgba(22,19,27,.74));
         border:1px solid #805364; border-left:3px solid #be7087;
         padding:12px 14px;
     }}
@@ -923,7 +951,7 @@ st.markdown(
     }}
     .safara-maps-link span {{
         display:inline-flex; align-items:center; gap:4px; padding:3px 8px;
-        background:#5a2c40; border:1px solid #9b657a; border-radius:999px;
+        background:rgba(92,39,63,.74); border:1px solid #ad778e; border-radius:999px;
         font-size:.72rem; font-weight:700; white-space:nowrap;
     }}
     .safara-maps-link:focus-visible {{ outline:2px solid #ffc3b6; outline-offset:1px; border-radius:7px; }}
@@ -3159,24 +3187,28 @@ def mostrar_historico_actuaciones():
 
 st.session_state["_fase_semanal_dibujada"] = fase_semanal(datetime.datetime.now(ZoneInfo("Europe/Madrid")))
 
-if st.button("⏻ Me piro", key="btn_logout_piro", help="Cerrar sesión"):
-  cerrar_sesion_navegador()
-  st.session_state.mostrar_recuperacion = False
-  st.rerun()
+src_avatar = url_recurso_visual(logo_fuego_file) if logo_fuego_file else None
+img_html = f'<img src="{src_avatar}" alt="">' if src_avatar else '<span aria-hidden="true">S</span>'
+
+with st.container(key="cabecera_safara"):
+  cabecera_saludo, cabecera_salida = st.columns([4, 1], gap="small", vertical_alignment="top")
+  with cabecera_saludo:
+    st.markdown(
+        f'<div class="safara-cabecera"><div class="safara-cabecera-logo">{img_html}</div>'
+        f'<div class="safara-cabecera-copy"><h3>¡Hola, {escapar_html(usuario_actual)}!</h3>'
+        f'<p>{obtener_fecha_espanol()}</p></div></div>',
+        unsafe_allow_html=True,
+    )
+  with cabecera_salida:
+    if st.button("⏻ Me piro", key="btn_logout_piro", help="Cerrar sesión"):
+      cerrar_sesion_navegador()
+      st.session_state.mostrar_recuperacion = False
+      st.rerun()
 
 mostrar_recordatorio_superior()
 
-src_avatar = url_recurso_visual(logo_fuego_file) if logo_fuego_file else None
-img_html = f'<img src="{src_avatar}" alt="">' if src_avatar else '<span aria-hidden="true">S</span>'
 st.markdown(
-    f'<div class="safara-cabecera"><div class="safara-cabecera-logo">{img_html}</div>'
-    f'<div><h3>¡Hola, {escapar_html(usuario_actual)}!</h3>'
-    f'<p>{obtener_fecha_espanol()}</p></div></div>',
-    unsafe_allow_html=True,
-)
-
-st.markdown(
-    f'<div class="frase-chapa-badge">"{random.choice(FRASES_SAFARA)}"</div>',
+    f'<div class="frase-chapa-badge safara-frase-cabecera">"{random.choice(FRASES_SAFARA)}"</div>',
     unsafe_allow_html=True,
 )
 

@@ -25,6 +25,10 @@ class SupabaseStorageOperationError(RuntimeError):
     """Una operación transaccional no se pudo completar."""
 
 
+class SupabaseRegistrationConflict(SupabaseStorageOperationError):
+    """El alta coincide con una identidad o correo ya reservado."""
+
+
 class SupabaseStorageAuthenticationError(SupabaseStorageOperationError):
     """La contraseña configurada no permite abrir la conexión privada."""
 
@@ -221,7 +225,9 @@ class SupabaseSafaraStorage:
 
         return bool(self._run(callback))
 
-    def crear_sesion_navegador(self, nombre: str, token_hash: str) -> bool:
+    def crear_sesion_navegador(
+        self, nombre: str, token_hash: str, *, password_hash_esperado: str | None = None,
+    ) -> bool:
         """Guarda solo la huella del token tras verificar la contraseña."""
         def callback(cursor):
             cursor.execute(
@@ -233,8 +239,9 @@ class SupabaseSafaraStorage:
                    select %s, id, password_hash, now() + interval '30 minutes'
                    from safara.usuarios
                    where lower(btrim(nombre)) = lower(btrim(%s)) and activo
+                     and (%s::text is null or password_hash = %s)
                    returning token_hash""",
-                (token_hash, nombre),
+                (token_hash, nombre, password_hash_esperado, password_hash_esperado),
             )
             return cursor.fetchone() is not None
 
@@ -504,7 +511,7 @@ class SupabaseSafaraStorage:
         def callback(cursor):
             # Serializa solo el primer alta para impedir dos administradores iniciales.
             cursor.execute("select pg_advisory_xact_lock(hashtext('safara-bootstrap-admin'))")
-            cursor.execute("select count(*) as total from safara.usuarios where activo")
+            cursor.execute("select count(*) as total from safara.usuarios")
             primer_usuario = cursor.fetchone()["total"] == 0
             if primer_usuario and not bootstrap_autorizado:
                 return False
@@ -523,11 +530,15 @@ class SupabaseSafaraStorage:
             cursor.execute(
                 """insert into safara.usuarios
                    (nombre, rol, password_salt, password_hash, email, telefono, fecha_nacimiento, instrumento, rgpd_aceptado_en)
-                   values (%s,%s,%s,%s,%s,%s,%s,%s,now()) returning id""",
+                   values (%s,%s,%s,%s,%s,%s,%s,%s,now())
+                   on conflict do nothing returning id""",
                 (nombre, "admin" if primer_usuario else "usuario", data["password_salt"], data["password_hash"], data["email"],
                  data["tel"], self._as_date(data["fnac"]), data["instrumento"]),
             )
-            created_id = cursor.fetchone()["id"]
+            creada = cursor.fetchone()
+            if creada is None:
+                raise SupabaseRegistrationConflict("No se pudo crear una cuenta con esos datos.")
+            created_id = creada["id"]
             if not primer_usuario:
                 cursor.execute(
                     "update safara.invitaciones set usado_por=%s, usado_en=now() where id=%s and usado_por is null",

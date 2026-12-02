@@ -50,6 +50,7 @@ from safara_google_drive_oauth import (
 )
 from safara_supabase_storage import (
     SupabaseSafaraStorage,
+    SupabaseRegistrationConflict,
     SupabaseStorageAuthenticationError,
     SupabaseStorageConfig,
     SupabaseStorageConfigurationError,
@@ -566,13 +567,22 @@ st.markdown(
         font-weight: 600 !important;
     }}
 
-    div[data-testid="stTextInput"] div[data-baseweb="input"] button {{
-        background:#251c24 !important; border:0 !important; color:#ffc2b4 !important;
-        min-width:44px !important; min-height:44px !important; flex-shrink:0 !important;
-        position:relative !important; z-index:1;
+    [data-testid="stTextInputRootElement"]:has(button[aria-label]) {{
+        min-height:44px; height:auto !important;
     }}
-    div[data-testid="stTextInput"] div[data-baseweb="input"] button svg {{
-        pointer-events:none; fill:currentColor !important; width:20px !important; height:20px !important;
+    [data-testid="stTextInputRootElement"] [data-baseweb="base-input"]:has(> button[aria-label]) {{
+        min-height:44px;
+    }}
+    [data-testid="stTextInputRootElement"] input {{
+        flex:1 1 0; min-width:0;
+    }}
+    [data-testid="stTextInputRootElement"] [data-baseweb="base-input"] > button[aria-label] {{
+        flex:0 0 44px !important; width:44px !important; min-height:44px !important;
+        padding:0 !important; position:relative; z-index:1;
+        background:#251c24 !important; color:#ffc2b4 !important;
+    }}
+    [data-testid="stTextInputRootElement"] button[aria-label] svg {{
+        pointer-events:none; color:inherit !important; width:20px !important; height:20px !important;
     }}
     div[data-testid="stTextInput"] input:-webkit-autofill {{
         -webkit-box-shadow:0 0 0 40px #121212 inset !important;
@@ -751,16 +761,6 @@ st.markdown(
         color: #FF5A4D !important;
     }}
 
-    /* Selector de acceso clásico: siempre legible, incluso con el menú abierto. */
-    div[class*="st-key-persona_acceso_safarers"] div[data-baseweb="select"] > div {{
-        background: #FFFFFF !important;
-        color: #101318 !important;
-        border-color: #FFFFFF !important;
-    }}
-    div[class*="st-key-persona_acceso_safarers"] div[data-baseweb="select"] * {{
-        color: #101318 !important;
-        -webkit-text-fill-color: #101318 !important;
-    }}
     div[data-baseweb="popover"] [role="listbox"],
     div[data-baseweb="popover"] [role="listbox"] input {{
         background: #FFFFFF !important;
@@ -1107,6 +1107,11 @@ def reiniciar_almacenamiento_drive():
 def usar_almacenamiento_google():
   """Indica que hay persistencia remota autorizada y evita archivos efímeros."""
   return supabase_storage_enabled(st.secrets) or google_storage_enabled(st.secrets)
+
+
+def sincronizacion_google_habilitada():
+  """Activa la sincronización heredada únicamente sin Supabase."""
+  return not supabase_storage_enabled(st.secrets) and google_storage_enabled(st.secrets)
 
 
 def usar_almacenamiento_supabase(storage=None):
@@ -2237,6 +2242,8 @@ def render_lanzador_bolo_prioritario(usuario):
   """Acción operativa principal de Administración, visible al abrir el panel."""
   st.markdown("### Lanzar nueva encuesta de bolo")
   st.caption("Crea la actuación y deja disponible su votación para todo el grupo.")
+  if st.session_state.pop("_confirmacion_bolo_publicado", False):
+    st.success("Encuesta de bolo publicada.")
   with st.form("form_crear_bolo_admin"):
     b_tit = st.text_input("Título de la actuación")
     b_fec = st.date_input("Fecha del evento", datetime.date.today())
@@ -2248,9 +2255,16 @@ def render_lanzador_bolo_prioritario(usuario):
     btn_guardar_act = st.form_submit_button("PUBLICAR ENCUESTA DE BOLO")
 
     if btn_guardar_act:
+      b_tit, b_lug = b_tit.strip(), b_lug.strip()
       if not (b_tit and b_lug):
         st.error("Completa el título y el lugar antes de publicar.")
         return
+      try:
+        hora_publicacion = datetime.datetime.strptime(b_hor.strip().lower().removesuffix("h"), "%H:%M")
+      except ValueError:
+        st.error("Introduce una hora válida en formato HH:MM.")
+        return
+      b_hor = hora_publicacion.strftime("%H:%M") + "h"
       duplicado = any(
           a.get("titulo", "").strip().lower() == b_tit.strip().lower()
           and str(a.get("fecha")) == str(b_fec)
@@ -2274,10 +2288,13 @@ def render_lanzador_bolo_prioritario(usuario):
         else:
           st.session_state.actuaciones.append(nueva_actuacion)
           registrar_auditoria("actuacion_creada", usuario, b_tit)
-          st.success("Encuesta de bolo creada y publicada con seguridad.")
+          st.session_state["_confirmacion_bolo_publicado"] = True
           st.rerun()
         return
 
+      if supabase_storage_enabled(st.secrets):
+        st.error("No se pudo verificar el almacenamiento. Inténtalo de nuevo en unos instantes.")
+        return
       sincronizacion_activa = sincronizacion_google_habilitada()
       sheet_col_asignado = (
           sincronizar_bolo_en_sheets(b_tit, b_fec, b_hor, b_lug, b_est)
@@ -2295,9 +2312,10 @@ def render_lanzador_bolo_prioritario(usuario):
       })
       if guardar_actuaciones_excel():
         registrar_auditoria("actuacion_creada", usuario, b_tit)
-        st.success("Encuesta de bolo creada y publicada con seguridad.")
+        st.session_state["_confirmacion_bolo_publicado"] = True
         st.rerun()
       else:
+        st.session_state.actuaciones.pop()
         st.error("No se ha podido guardar la actuación.")
 
 
@@ -2554,14 +2572,16 @@ def almacenamiento_sesiones_navegador():
   return storage if usar_almacenamiento_supabase(storage) else None
 
 
-def activar_sesion_navegador(nombre):
+def activar_sesion_navegador(nombre, *, password_hash_esperado=None):
   """Emite una sesión revocable sin enviar la contraseña al navegador."""
   storage = almacenamiento_sesiones_navegador()
   if storage is None:
     return False
   token = new_session_token()
   try:
-    if not storage.crear_sesion_navegador(nombre, session_token_hash(token)):
+    if not storage.crear_sesion_navegador(
+        nombre, session_token_hash(token), password_hash_esperado=password_hash_esperado,
+    ):
       return False
   except SupabaseStorageOperationError:
     return False
@@ -2686,17 +2706,20 @@ if st.session_state.usuario_autenticado:
         or ahora - ultima_renovacion > datetime.timedelta(minutes=5)
     ):
       storage_sesion = almacenamiento_sesiones_navegador()
-      if storage_sesion is not None:
-        try:
-          nombre_renovado = storage_sesion.confirmar_sesion_navegador(
-              session_token_hash(token_servidor)
-          )
-        except SupabaseStorageOperationError:
-          nombre_renovado = st.session_state.usuario_autenticado
-        if nombre_renovado != st.session_state.usuario_autenticado:
-          cerrar_sesion_navegador()
-          st.rerun()
-        st.session_state.ultima_renovacion_sesion = ahora
+      try:
+        if storage_sesion is None:
+          raise SupabaseStorageOperationError("No se pudo verificar la sesión.")
+        nombre_renovado = storage_sesion.confirmar_sesion_navegador(
+            session_token_hash(token_servidor)
+        )
+      except SupabaseStorageOperationError:
+        st.warning("No se pudo verificar tu sesión. Vuelve a intentarlo.")
+        st.button("Reintentar verificación", key="reintentar_verificacion_sesion")
+        st.stop()
+      if nombre_renovado != st.session_state.usuario_autenticado:
+        cerrar_sesion_navegador()
+        st.rerun()
+      st.session_state.ultima_renovacion_sesion = ahora
     elif not token_servidor and not st.session_state.get("_alta_sesion_intentada"):
       # También adopta las sesiones que ya estaban abiertas al desplegar.
       st.session_state["_alta_sesion_intentada"] = True
@@ -2726,20 +2749,19 @@ if not st.session_state.usuario_autenticado:
         """
         <div class="access-intro">
           <h2>Acceso Safarers</h2>
-          <p>Elige tu nombre e introduce tu contraseña.</p>
+          <p>Escribe el nombre y los apellidos que usaste al registrarte.</p>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-    nombres_disponibles = ["Selecciona tu usuario..."] + sorted(
-        st.session_state.usuarios_registrados.keys(), key=normalized_name_key
-    )
     with st.form("form_acceso_safarers", border=False):
-      nombre_login = st.selectbox(
-          "Safarer",
-          nombres_disponibles,
-          key="persona_acceso_safarers",
+      nombre_ingresado = st.text_input(
+          "Nombre y apellidos",
+          placeholder="Como aparecen en tu alta",
+          autocomplete="username",
+          max_chars=120,
+          key="nombre_acceso_safara",
       )
       password_login = st.text_input(
           "Contraseña de Acceso",
@@ -2755,28 +2777,36 @@ if not st.session_state.usuario_autenticado:
       if bloqueado_hasta and datetime.datetime.now() < bloqueado_hasta:
         segundos = int((bloqueado_hasta - datetime.datetime.now()).total_seconds()) + 1
         st.error(f"Espera {segundos} segundos antes de intentarlo de nuevo.")
-      elif nombre_login == "Selecciona tu usuario...":
-        st.error("Por favor, selecciona tu nombre.")
+      elif not normalize_display_name(nombre_ingresado):
+        st.error("Introduce tu nombre y apellidos.")
       elif not password_login:
         st.error("Por favor, introduce tu contraseña.")
       else:
-        user_info = st.session_state.usuarios_registrados.get(nombre_login)
-        if user_info and verify_password(
+        usuarios_login = cargar_usuarios_seguro()
+        clave_login = normalized_name_key(nombre_ingresado)
+        nombre_login = next(
+            (nombre for nombre in usuarios_login if normalized_name_key(nombre) == clave_login),
+            None,
+        )
+        user_info = usuarios_login.get(nombre_login, {})
+        coincide = verify_password(
             password_login,
-            user_info.get("password_salt"),
-            user_info.get("password_hash"),
-        ):
+            user_info.get("password_salt", "AAAAAAAAAAAAAAAAAAAAAA=="),
+            user_info.get("password_hash", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+        )
+        if nombre_login and coincide:
+          if supabase_storage_enabled(st.secrets) and not activar_sesion_navegador(
+              nombre_login, password_hash_esperado=user_info["password_hash"],
+          ):
+            st.error("No se pudo verificar el acceso. Vuelve a intentarlo en unos instantes.")
+            st.stop()
+          st.session_state.usuarios_registrados = usuarios_login
           st.session_state.usuario_autenticado = nombre_login
           st.session_state.ultimo_acceso = datetime.datetime.now()
           st.session_state.pop("mantenimiento_google_comprobado", None)
           st.session_state.fallos_acceso = 0
           st.session_state.bloqueado_hasta = None
           st.session_state["_alta_sesion_intentada"] = True
-          if not activar_sesion_navegador(nombre_login):
-            st.warning(
-                "Has accedido, pero no se pudo activar la sesión al refrescar. "
-                "Inténtalo de nuevo más tarde."
-            )
           registrar_auditoria_en_segundo_plano("inicio_sesion", nombre_login)
           st.success(f"¡Bienvenido de nuevo, {nombre_login}!")
           st.rerun()
@@ -2789,7 +2819,7 @@ if not st.session_state.usuario_autenticado:
             st.session_state.fallos_acceso = 0
             st.error("Demasiados intentos. El acceso queda bloqueado durante un minuto.")
           else:
-            st.error("Contraseña incorrecta.")
+            st.error("El nombre o la contraseña no son correctos.")
 
     if not st.session_state.mostrar_recuperacion:
       if st.button(
@@ -2812,12 +2842,19 @@ if not st.session_state.usuario_autenticado:
         st.rerun()
 
   with tab_registro:
+    registro_supabase = supabase_storage_enabled(st.secrets)
     primer_usuario = not st.session_state.usuarios_registrados
+    if primer_usuario and registro_supabase:
+      storage_alta = almacenamiento_sesiones_navegador()
+      try:
+        primer_usuario = storage_alta is not None and storage_alta.fecha_primera_alta() is None
+      except SupabaseStorageOperationError:
+        primer_usuario = False
     registro_version = st.session_state.get("registro_version", 0)
     registro_key = f"registro_{registro_version}"
     with st.form(f"form_{registro_key}", clear_on_submit=False):
       avisos = {}
-      reg_nombre = st.text_input("Nombre y Apellidos *", key=f"{registro_key}_nombre")
+      reg_nombre = st.text_input("Nombre y Apellidos *", autocomplete="name", key=f"{registro_key}_nombre")
       avisos["nombre"] = st.empty()
       reg_email = st.text_input("Correo Electrónico *", key=f"{registro_key}_email")
       avisos["email"] = st.empty()
@@ -2827,11 +2864,13 @@ if not st.session_state.usuario_autenticado:
           "Contraseña de Acceso *",
           type="password",
           key=f"{registro_key}_password",
+          autocomplete="new-password",
           help="Mínimo 12 caracteres, con letras y números.",
       )
       avisos["password"] = st.empty()
       reg_password_confirm = st.text_input(
-          "Repite la contraseña *", type="password", key=f"{registro_key}_confirm"
+          "Repite la contraseña *", type="password", autocomplete="new-password",
+          key=f"{registro_key}_confirm"
       )
       avisos["confirm"] = st.empty()
 
@@ -2897,7 +2936,7 @@ if not st.session_state.usuario_autenticado:
         telefono_limpio = validate_phone(reg_tel)
         error_nombre = validate_display_name(nombre_limpio)
         error_password = validate_password(reg_password)
-        ya_registrado = any(
+        ya_registrado = not registro_supabase and any(
             normalized_name_key(nombre_limpio) == normalized_name_key(nombre)
             for nombre in st.session_state.usuarios_registrados
         )
@@ -2953,26 +2992,23 @@ if not st.session_state.usuario_autenticado:
               "rgpd": True,
           }
           storage = obtener_almacenamiento_google() if usar_almacenamiento_google() else None
-          if usar_almacenamiento_supabase(storage):
+          if storage is not None and usar_almacenamiento_supabase(storage):
             try:
               alta_guardada = storage.registrar_usuario(
                   nombre_limpio, nuevo_usuario, codigo_invitacion,
                   bootstrap_autorizado=primer_usuario,
               )
-            except SupabaseStorageAuthenticationError:
+            except SupabaseRegistrationConflict:
               alta_guardada = None
-              mensaje_error_conexion = (
-                  "La contraseña privada de Supabase no coincide. No se ha creado "
-                  "el alta; actualiza la conexión en Streamlit Secrets."
+              mensaje_error_alta = (
+                  "No se pudo crear el alta con esos datos. Si ya tenías una cuenta, "
+                  "contacta con Administración para recuperarla. Tu código sigue disponible."
               )
             except SupabaseStorageOperationError:
               alta_guardada = None
-              mensaje_error_conexion = (
-                  "No se ha podido conectar con la base segura. No se ha creado "
-                  "el alta; revisa la conexión privada."
-              )
+              mensaje_error_alta = "No se pudo guardar el alta. Inténtalo de nuevo en unos instantes."
             if alta_guardada is None:
-              st.error(mensaje_error_conexion)
+              avisos["codigo"].error(mensaje_error_alta)
             elif not alta_guardada:
               mensaje = (
                   "El acceso inicial ya no está disponible. Recarga la página."
@@ -2981,10 +3017,11 @@ if not st.session_state.usuario_autenticado:
               avisos["codigo"].error(mensaje)
             else:
               st.session_state.usuarios_registrados[nombre_limpio] = nuevo_usuario
-              invalidar_usuarios_compartidos()
               registrar_auditoria("alta_usuario", nombre_limpio, nuevo_usuario["rol"])
               actualizar_informes_y_copias_en_segundo_plano()
               alta_completada = True
+          elif registro_supabase:
+            avisos["codigo"].error("No se pudo guardar el alta. Inténtalo de nuevo en unos instantes.")
           else:
             st.session_state.usuarios_registrados[nombre_limpio] = nuevo_usuario
             if not guardar_usuarios_excel():
@@ -3001,6 +3038,7 @@ if not st.session_state.usuario_autenticado:
               alta_completada = True
 
           if alta_completada:
+            invalidar_usuarios_compartidos()
             st.session_state.registro_version = registro_version + 1
             st.session_state.registro_alta_confirmada = True
             st.rerun()

@@ -48,7 +48,7 @@ class SessionPersistenceTests(unittest.TestCase):
         create_cursor = FakeCursor([{"token_hash": digest}])
         storage = storage_with_cursor(create_cursor)
         self.assertTrue(storage.crear_sesion_navegador("Prueba", digest))
-        self.assertEqual(create_cursor.statements[-1][1], (digest, "Prueba"))
+        self.assertEqual(create_cursor.statements[-1][1], (digest, "Prueba", None, None))
 
         restore_cursor = FakeCursor([{"nombre": "Prueba"}])
         storage = storage_with_cursor(restore_cursor)

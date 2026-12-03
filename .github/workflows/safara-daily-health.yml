@@ -1,11 +1,6 @@
 name: Comprobación diaria SAFARA pruebas
 
 on:
-  schedule:
-    # Cada seis horas: evita periodos de inactividad largos sin generar tráfico
-    # continuo. GitHub puede retrasar un disparo, por eso no se usa un intervalo
-    # de doce horas exacto.
-    - cron: "17 2,8,14,20 * * *"
   workflow_dispatch:
 
 permissions:

@@ -1,6 +1,7 @@
 import base64
 import datetime
 import html
+import math
 import os
 import random
 import re
@@ -1265,6 +1266,7 @@ def reiniciar_estado_si_cambia_backend():
       "confesionario_mensajes",
       "gastos",
       "saldo_caja",
+      "_finanzas_cargadas",
       "usuarios_registrados",
       "invitaciones",
       "invitaciones_cargadas",
@@ -2113,80 +2115,52 @@ def guardar_confesionario_excel():
     return False
 
 
-if (
-    "gastos" not in st.session_state
-    and usuario_autenticado_en_sesion()
-    and st.session_state.get("seccion_principal_safara") in {"Caja & Finanzas", "Administración"}
-):
-  storage = obtener_almacenamiento_google() if usar_almacenamiento_google() else None
-  if storage:
-    try:
-      st.session_state.gastos = pd.DataFrame(storage.read_records("Gastos"))
-      if st.session_state.gastos.empty:
-        st.session_state.gastos = pd.DataFrame(
-            columns=["Referencia", "ID", "Fecha", "Usuario", "Concepto", "Importe", "Fichero", "Reembolsado", "Enlace Ticket", "Drive File ID", "MIME Type"]
-        )
-      else:
-        st.session_state.gastos["ID"] = pd.to_numeric(st.session_state.gastos["ID"], errors="coerce").fillna(0).astype(int)
-        st.session_state.gastos["Importe"] = pd.to_numeric(st.session_state.gastos["Importe"], errors="coerce").fillna(0.0)
-      if "Reembolsado" not in st.session_state.gastos.columns:
-        st.session_state.gastos["Reembolsado"] = "PENDIENTE ABONO"
-    except (StorageOperationError, SupabaseStorageOperationError):
-      st.session_state.gastos = pd.DataFrame()
-  elif os.path.exists(EXCEL_FILE) and not usar_almacenamiento_google():
-    try:
-      st.session_state.gastos = pd.read_excel(EXCEL_FILE)
-      if "Reembolsado" not in st.session_state.gastos.columns:
-        st.session_state.gastos["Reembolsado"] = "PENDIENTE ABONO"
-    except:
-      st.session_state.gastos = pd.DataFrame(
-          columns=[
-              "Referencia",
-              "ID",
-              "Fecha",
-              "Usuario",
-              "Concepto",
-              "Importe",
-              "Fichero",
-              "Reembolsado",
-              "Enlace Ticket",
-          ]
-      )
-  else:
-    st.session_state.gastos = pd.DataFrame(
-        columns=[
-            "Referencia",
-            "ID",
-            "Fecha",
-            "Usuario",
-            "Concepto",
-            "Importe",
-            "Fichero",
-            "Reembolsado",
-            "Enlace Ticket",
-        ]
-    )
+COLUMNAS_GASTOS = [
+    "Referencia", "ID", "Fecha", "Usuario", "Concepto", "Importe", "Fichero",
+    "Reembolsado", "Enlace Ticket", "Drive File ID", "MIME Type",
+]
 
-if (
-    "saldo_caja" not in st.session_state
-    and usuario_autenticado_en_sesion()
-    and st.session_state.get("seccion_principal_safara") in {"Caja & Finanzas", "Administración"}
-):
-  storage = obtener_almacenamiento_google() if usar_almacenamiento_google() else None
-  if storage:
-    try:
-      caja = {item.get("clave"): item.get("valor") for item in storage.read_records("Caja")}
-      st.session_state.saldo_caja = float(caja.get("saldo_caja", 0.0))
-    except (StorageOperationError, SupabaseStorageOperationError, TypeError, ValueError):
-      st.session_state.saldo_caja = 0.0
-  elif os.path.exists(SALDO_FILE) and not usar_almacenamiento_google():
-    try:
-      with open(SALDO_FILE, "r") as f:
-        st.session_state.saldo_caja = float(f.read().strip())
-    except:
-      st.session_state.saldo_caja = 1250.50
-  else:
-    st.session_state.saldo_caja = 1250.50
+
+def preparar_finanzas(clave_reintento):
+  """Carga gastos y saldo juntos cuando la sección activa los necesita."""
+  if st.session_state.get("_finanzas_cargadas") and {"gastos", "saldo_caja"}.issubset(st.session_state):
+    return True
+
+  try:
+    if usar_almacenamiento_google():
+      storage = obtener_almacenamiento_google()
+      if storage is None:
+        raise StorageOperationError("No se pudo obtener el almacenamiento financiero.")
+      gastos = pd.DataFrame(storage.read_records("Gastos"))
+      caja = {item["clave"]: item["valor"] for item in storage.read_records("Caja")}
+      saldo = float(caja["saldo_caja"])
+    else:
+      gastos = pd.read_excel(EXCEL_FILE) if os.path.exists(EXCEL_FILE) else pd.DataFrame()
+      saldo = 1250.50
+      if os.path.exists(SALDO_FILE):
+        with open(SALDO_FILE, encoding="utf-8") as fichero_saldo:
+          saldo = float(fichero_saldo.read().strip())
+
+    if not math.isfinite(saldo):
+      raise ValueError("El saldo no es un número finito.")
+    if gastos.empty:
+      gastos = pd.DataFrame(columns=COLUMNAS_GASTOS)
+    else:
+      gastos["ID"] = pd.to_numeric(gastos["ID"], errors="raise").astype(int)
+      gastos["Importe"] = pd.to_numeric(gastos["Importe"], errors="raise")
+      if not gastos["Importe"].map(math.isfinite).all():
+        raise ValueError("Hay un importe no válido.")
+      if "Reembolsado" not in gastos.columns:
+        gastos["Reembolsado"] = "PENDIENTE ABONO"
+  except (StorageOperationError, SupabaseStorageOperationError, OSError, TypeError, ValueError, KeyError, OverflowError):
+    st.warning("No se pudieron cargar los datos de Caja y Finanzas. Vuelve a intentarlo.")
+    st.button("Reintentar carga", key=clave_reintento)
+    return False
+
+  st.session_state.gastos = gastos
+  st.session_state.saldo_caja = saldo
+  st.session_state["_finanzas_cargadas"] = True
+  return True
 
 
 def guardar_gastos_persistentes():
@@ -2638,6 +2612,8 @@ def cerrar_sesion_navegador():
   st.session_state["_accion_sesion_navegador"] = "clear"
   st.session_state["_token_sesion_pendiente"] = ""
   st.session_state.pop("ultima_renovacion_sesion", None)
+  for clave in ("gastos", "saldo_caja", "_finanzas_cargadas", "paquete_financiero"):
+    st.session_state.pop(clave, None)
   st.session_state.usuario_autenticado = None
 
 
@@ -3599,6 +3575,8 @@ if seccion_activa == "Agenda & Bolos":
 
 # --- PESTAÑA 3: CAJA & FINANZAS ---
 if seccion_activa == "Caja & Finanzas":
+  if not preparar_finanzas("reintentar_finanzas_socio"):
+    st.stop()
   gastos_abonados_total = (
       st.session_state.gastos[
           st.session_state.gastos["Reembolsado"] == "ABONADO"
@@ -3921,6 +3899,11 @@ if seccion_activa == "Administración":
         )
     seccion_admin = st.session_state.area_administracion
     if seccion_admin == "Actividad":
+      if "actuaciones" not in st.session_state:
+        st.session_state.actuaciones = (
+            cargar_bolos_compartidos() if supabase_storage_enabled(st.secrets)
+            else cargar_actuaciones_desde_fuentes()
+        )
       # Acción operativa principal: debe quedar visible antes de la gestión interna.
       render_lanzador_bolo_prioritario(usuario_actual)
       st.markdown("---")
@@ -4420,6 +4403,8 @@ if seccion_activa == "Administración":
       st.markdown("---")
 
       # --- GESTIÓN DE SALDO DE CAJA & FINANZAS ---
+      if not preparar_finanzas("reintentar_finanzas_admin"):
+        st.stop()
       st.markdown("#### Ajustar Saldo de Caja & Finanzas")
       render_ajuste_saldo_rapido(usuario_actual)
 

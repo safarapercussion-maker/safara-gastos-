@@ -61,6 +61,10 @@ from safara_supabase_storage import (
 )
 from safara_maintenance import crear_paquete_financiero_descargable, run_google_maintenance
 from safara_correo_gastos import CorreoGastosConfig, enviar_aviso_gasto
+from safara_altas import (
+    activar_alta, aprobar_alta, cancelar_envio, correo_de_alta_valido, enviar_enlace_alta,
+    reservar_acceso, solicitar_alta, solicitud_para_activar, solicitudes_pendientes, verificar_correo,
+)
 from safara_poll_display import agrupar_por_instrumento
 from safara_production import conexion_de_produccion_valida
 from safara_session_persistence import (
@@ -2734,8 +2738,171 @@ if st.session_state.usuario_autenticado:
 
 # ==============================================================================
 # --- PANTALLA DE ACCESO Y REGISTRO --------------------------------------------
+def entregar_enlace_alta(database, config, entrega, revertir_aprobacion=False):
+  if enviar_enlace_alta(config, entrega["email"], entrega["token"], entrega["activar"]):
+    return True
+  try:
+    cancelar_envio(database, entrega, revertir_aprobacion=revertir_aprobacion)
+  except SupabaseStorageOperationError:
+    pass
+  return False
+
+
+def mostrar_solicitud_alta():
+  st.markdown("### Solicitar alta")
+  st.caption("Verifica tu correo. Cuando Administración apruebe tu solicitud, recibirás el enlace para crear tu contraseña.")
+  config = CorreoGastosConfig.from_secrets(st.secrets)
+  if not config:
+    st.warning("Las altas están temporalmente indisponibles. Inténtalo más tarde.")
+    return
+  with st.form("solicitar_alta_verificada"):
+    nombre = st.text_input("Nombre y apellidos", max_chars=80, autocomplete="name")
+    correo = st.text_input("Correo electrónico", max_chars=254, autocomplete="email")
+    if st.form_submit_button("Solicitar alta"):
+      if validate_display_name(normalize_display_name(nombre)) or not correo_de_alta_valido(correo.strip()):
+        st.error("Revisa el nombre completo y el correo electrónico.")
+        return
+      storage = almacenamiento_sesiones_navegador()
+      if not storage:
+        st.warning("Las altas están temporalmente indisponibles. Inténtalo más tarde.")
+        return
+      try:
+        entrega = solicitar_alta(storage, nombre, correo)
+      except SupabaseStorageOperationError:
+        st.warning("No pudimos registrar la solicitud. Inténtalo más tarde.")
+        return
+      if entrega:
+        entregar_enlace_alta(storage, config, entrega)
+      st.info("Si la solicitud puede tramitarse, recibirás un correo. Revisa también el correo no deseado.")
+
+
+def mostrar_enlace_alta():
+  solicitud = st.session_state.get("_enlace_alta_safara")
+  if not solicitud:
+    return
+  tipo, huella = solicitud
+  st.markdown("### Alta en SAFARA")
+  storage = almacenamiento_sesiones_navegador()
+  if not storage:
+    st.warning("No se pudo acceder al alta. Reintenta en unos momentos.")
+    st.button("Reintentar", key="reintentar_enlace_alta")
+    return
+  if tipo == "safara_verificar":
+    if st.button("Verificar mi correo"):
+      try:
+        verificado = verificar_correo(storage, huella)
+      except SupabaseStorageOperationError:
+        st.warning("No se pudo verificar el correo en este momento.")
+        return
+      st.session_state.pop("_enlace_alta_safara", None)
+      st.session_state["_resultado_alta_safara"] = (
+          "Correo verificado. Tu solicitud está pendiente de aprobación." if verificado
+          else "Este enlace ya se usó o caducó. Puedes enviar otra solicitud."
+      )
+      st.rerun()
+    return
+  try:
+    ficha = solicitud_para_activar(storage, huella)
+  except SupabaseStorageOperationError:
+    st.warning("No se pudo cargar el enlace. Inténtalo otra vez.")
+    st.button("Reintentar", key="reintentar_enlace_alta")
+    return
+  if not ficha:
+    st.warning("Este enlace ya se usó o caducó. Puedes enviar otra solicitud.")
+    if st.button("Volver al acceso"):
+      st.session_state.pop("_enlace_alta_safara", None)
+      st.rerun()
+    return
+  st.write(ficha["nombre"])
+  with st.form("activar_socio_aprobado"):
+    telefono = validate_phone(st.text_input("Teléfono móvil", max_chars=30, autocomplete="tel"))
+    clave = st.text_input("Elige tu contraseña", type="password", max_chars=128, autocomplete="new-password")
+    repetir = st.text_input("Repite tu contraseña", type="password", max_chars=128, autocomplete="new-password")
+    nacimiento = st.date_input("Fecha de nacimiento", datetime.date(1998, 6, 15),
+                               min_value=datetime.date(1950, 1, 1), max_value=datetime.date.today())
+    instrumento = st.selectbox("Instrumento Principal", ["Repenike", "Caja", "Surdo", "Surdo de contra", "Ganza (bailarinas)"])
+    st.caption("SAFARA PERCUSSION usa tus datos para la gestión interna del grupo y la gestión de la autorización de imagen.")
+    consentimiento = st.checkbox("Acepto la política de privacidad y los derechos de imagen.")
+    if st.form_submit_button("Activar mi cuenta"):
+      problema = validate_password(clave)
+      if problema or clave != repetir or not telefono or not consentimiento:
+        st.error(problema or "Revisa las contraseñas, el teléfono y la casilla de privacidad.")
+        return
+      sal, huella_clave = hash_password(clave)
+      try:
+        estado = activar_alta(storage, huella, {
+            "telefono": telefono, "password_salt": sal, "password_hash": huella_clave,
+            "fecha": nacimiento, "instrumento": instrumento,
+        })
+      except SupabaseStorageOperationError:
+        st.warning("No se pudo activar la cuenta. Inténtalo más tarde.")
+        return
+      if estado != "activada":
+        st.warning("No se pudo activar el alta. Si ya tenías una cuenta, contacta con Administración.")
+        return
+      invalidar_usuarios_compartidos()
+      actualizar_informes_y_copias_en_segundo_plano()
+      st.session_state.pop("_enlace_alta_safara", None)
+      st.session_state["_resultado_alta_safara"] = "¡Alta completada! Ya puedes entrar con tu nombre y contraseña."
+      st.rerun()
+
+
+def mostrar_bandeja_altas(actor):
+  st.markdown("#### Solicitudes pendientes")
+  mensaje = st.session_state.pop("_alta_aprobada_safara", "")
+  if mensaje:
+    st.success(mensaje)
+  storage = almacenamiento_sesiones_navegador()
+  config = CorreoGastosConfig.from_secrets(st.secrets)
+  if not storage or not config:
+    st.warning("No se pueden aprobar altas mientras la base o el correo estén indisponibles.")
+    return
+  try:
+    pendientes = solicitudes_pendientes(storage, actor)
+  except SupabaseStorageOperationError:
+    st.warning("No se pudo cargar la lista. Inténtalo más tarde.")
+    return
+  if not pendientes:
+    st.caption("No hay solicitudes verificadas pendientes.")
+  for fila in pendientes:
+    with st.container(border=True):
+      texto, accion = st.columns([3, 1], gap="small")
+      with texto:
+        st.text(fila["nombre"])
+        st.caption(escapar_html(fila["email"]))
+      with accion:
+        if st.button("Aprobar", key=f"aprobar_alta_{fila['id']}"):
+          try:
+            entrega = aprobar_alta(storage, fila["id"], actor)
+          except SupabaseStorageOperationError:
+            st.warning("No se pudo tramitar la solicitud. Inténtalo más tarde.")
+            continue
+          if not entrega:
+            st.rerun()
+          if entregar_enlace_alta(storage, config, entrega, revertir_aprobacion=True):
+            st.session_state["_alta_aprobada_safara"] = "Solicitud aprobada. Correo de activación enviado."
+            st.rerun()
+          st.warning("No se pudo enviar el enlace. Puedes reintentar la aprobación.")
+
+
+
 # ==============================================================================
 if not st.session_state.usuario_autenticado:
+
+  for tipo_alta in ("safara_verificar", "safara_activar"):
+    if tipo_alta in st.query_params:
+      huella_alta = session_token_hash(st.query_params.get(tipo_alta, ""))
+      st.query_params.pop(tipo_alta, None)
+      if huella_alta:
+        st.session_state["_enlace_alta_safara"] = (tipo_alta, huella_alta)
+      else:
+        st.session_state["_resultado_alta_safara"] = "El enlace de alta no es válido."
+      break
+  if st.session_state.get("_enlace_alta_safara"):
+    mostrar_enlace_alta()
+    st.stop()
+  if mensaje_alta := st.session_state.pop("_resultado_alta_safara", ""):
+    st.info(mensaje_alta)
 
   if logo_fuego_file:
     html_logo = render_logo_png(logo_fuego_file, width=210)
@@ -2794,6 +2961,18 @@ if not st.session_state.usuario_autenticado:
             (nombre for nombre in usuarios_login if normalized_name_key(nombre) == clave_login),
             None,
         )
+        if supabase_storage_enabled(st.secrets):
+          base_acceso = almacenamiento_sesiones_navegador()
+          try:
+            if base_acceso is None:
+              raise SupabaseStorageOperationError("No se pudo verificar el acceso.")
+            habilitado = reservar_acceso(base_acceso, nombre_login or "")
+          except SupabaseStorageOperationError:
+            st.warning("No se puede verificar el acceso ahora. Vuelve a intentarlo en unos minutos.")
+            st.stop()
+          if not habilitado:
+            st.error("El nombre o la contraseña no son correctos.")
+            st.stop()
         user_info = usuarios_login.get(nombre_login, {})
         coincide = verify_password(
             password_login,
@@ -2856,201 +3035,204 @@ if not st.session_state.usuario_autenticado:
         primer_usuario = storage_alta is not None and storage_alta.fecha_primera_alta() is None
       except SupabaseStorageOperationError:
         primer_usuario = False
-    registro_version = st.session_state.get("registro_version", 0)
-    registro_key = f"registro_{registro_version}"
-    with st.form(f"form_{registro_key}", clear_on_submit=False):
-      avisos = {}
-      reg_nombre = st.text_input("Nombre y Apellidos *", autocomplete="name", key=f"{registro_key}_nombre")
-      avisos["nombre"] = st.empty()
-      reg_email = st.text_input("Correo Electrónico *", key=f"{registro_key}_email")
-      avisos["email"] = st.empty()
-      reg_tel = st.text_input("Teléfono Móvil de contacto *", key=f"{registro_key}_tel")
-      avisos["tel"] = st.empty()
-      reg_password = st.text_input(
-          "Contraseña de Acceso *",
-          type="password",
-          key=f"{registro_key}_password",
-          autocomplete="new-password",
-          help="Mínimo 12 caracteres, con letras y números.",
-      )
-      avisos["password"] = st.empty()
-      reg_password_confirm = st.text_input(
-          "Repite la contraseña *", type="password", autocomplete="new-password",
-          key=f"{registro_key}_confirm"
-      )
-      avisos["confirm"] = st.empty()
-
-      token_bootstrap = ""
-      codigo_invitacion = ""
-      if primer_usuario:
-        st.info(
-            "Primera alta: se creará la persona administradora inicial."
-        )
-        token_bootstrap = st.text_input(
-            "Secreto de configuración inicial *",
+    if registro_supabase and not primer_usuario:
+      mostrar_solicitud_alta()
+    else:
+      registro_version = st.session_state.get("registro_version", 0)
+      registro_key = f"registro_{registro_version}"
+      with st.form(f"form_{registro_key}", clear_on_submit=False):
+        avisos = {}
+        reg_nombre = st.text_input("Nombre y Apellidos *", autocomplete="name", key=f"{registro_key}_nombre")
+        avisos["nombre"] = st.empty()
+        reg_email = st.text_input("Correo Electrónico *", key=f"{registro_key}_email")
+        avisos["email"] = st.empty()
+        reg_tel = st.text_input("Teléfono Móvil de contacto *", key=f"{registro_key}_tel")
+        avisos["tel"] = st.empty()
+        reg_password = st.text_input(
+            "Contraseña de Acceso *",
             type="password",
-            key=f"{registro_key}_bootstrap",
-            help="Solo está en Streamlit Secrets; no se guarda en la aplicación.",
+            key=f"{registro_key}_password",
+            autocomplete="new-password",
+            help="Mínimo 12 caracteres, con letras y números.",
         )
-      else:
-        st.info(
-            "Para proteger al grupo, las nuevas altas requieren un código de invitación de un solo uso."
+        avisos["password"] = st.empty()
+        reg_password_confirm = st.text_input(
+            "Repite la contraseña *", type="password", autocomplete="new-password",
+            key=f"{registro_key}_confirm"
         )
-        codigo_invitacion = st.text_input(
-            "Código de invitación *", type="password", key=f"{registro_key}_invitacion"
-        )
-      avisos["codigo"] = st.empty()
+        avisos["confirm"] = st.empty()
 
-      st.markdown("**Fecha de Nacimiento (Día / Mes / Año):**")
-      col_d, col_m, col_a = st.columns(3)
-      with col_d:
-        reg_dia = st.number_input("Día", 1, 31, 15, key=f"{registro_key}_dia")
-      with col_m:
-        reg_mes = st.number_input("Mes", 1, 12, 6, key=f"{registro_key}_mes")
-      with col_a:
-        reg_anio = st.number_input("Año", 1950, 2018, 1998, key=f"{registro_key}_anio")
-
-      avisos["fecha"] = st.empty()
-      reg_instrumento = st.selectbox(
-          "Instrumento Principal",
-          ["Repenike", "Caja", "Surdo", "Surdo de contra", "Ganza (bailarinas)"],
-          key=f"{registro_key}_instrumento",
-      )
-
-      st.markdown("---")
-      st.markdown(
-          """
-                <div style="background: rgba(18, 18, 18, 0.7); border: 1px solid rgba(231, 76, 60, 0.3); border-radius: 8px; padding: 10px; margin-bottom: 12px;">
-                    <p style="color: #E74C3C; font-size: 0.75rem; font-weight: 700; margin: 0 0 4px 0;">Protección de Datos y Derechos de Imagen (RGPD)</p>
-                    <p style="color: #AAAAAA; font-size: 0.7rem; margin: 0;">De conformidad con el RGPD (UE 2016/679) y LOPDGDD 3/2018, los datos recabados por SAFARA PERCUSSION serán utilizados para la gestión interna del grupo y autorización de imagen en redes oficiales.</p>
-                </div>
-                """,
-          unsafe_allow_html=True,
-      )
-
-      reg_acepta_rgpd = st.checkbox(
-          "Acepto la política de privacidad y autorizo derechos de imagen *",
-          key=f"{registro_key}_rgpd",
-      )
-      avisos["rgpd"] = st.empty()
-
-      btn_reg_submit = st.form_submit_button("SOLICITAR ALTA")
-
-      if btn_reg_submit:
-        nombre_limpio = normalize_display_name(reg_nombre)
-        email_limpio = validate_email(reg_email)
-        telefono_limpio = validate_phone(reg_tel)
-        error_nombre = validate_display_name(nombre_limpio)
-        error_password = validate_password(reg_password)
-        ya_registrado = not registro_supabase and any(
-            normalized_name_key(nombre_limpio) == normalized_name_key(nombre)
-            for nombre in st.session_state.usuarios_registrados
-        )
-        errores = {}
-        if error_nombre:
-          errores["nombre"] = error_nombre
-        elif ya_registrado:
-          errores["nombre"] = "Este nombre ya está registrado en el sistema."
-        if not email_limpio:
-          errores["email"] = "Introduce un correo electrónico válido."
-        if not telefono_limpio:
-          errores["tel"] = (
-              "Introduce un teléfono válido. El número español debe tener 9 dígitos. "
-              "Para otros países, incluye el prefijo internacional."
+        token_bootstrap = ""
+        codigo_invitacion = ""
+        if primer_usuario:
+          st.info(
+              "Primera alta: se creará la persona administradora inicial."
           )
-        if error_password:
-          errores["password"] = error_password
-        if not reg_password_confirm:
-          errores["confirm"] = "Repite la contraseña."
-        elif reg_password != reg_password_confirm:
-          errores["confirm"] = "Las contraseñas no coinciden."
-        try:
-          fecha_nac = datetime.date(reg_anio, reg_mes, reg_dia)
-        except ValueError:
-          errores["fecha"] = "Introduce una fecha de nacimiento válida."
-        if not reg_acepta_rgpd:
-          errores["rgpd"] = "Debes aceptar la casilla de Protección de Datos e Imagen."
+          token_bootstrap = st.text_input(
+              "Secreto de configuración inicial *",
+              type="password",
+              key=f"{registro_key}_bootstrap",
+              help="Solo está en Streamlit Secrets; no se guarda en la aplicación.",
+          )
+        else:
+          st.info(
+              "Para proteger al grupo, las nuevas altas requieren un código de invitación de un solo uso."
+          )
+          codigo_invitacion = st.text_input(
+              "Código de invitación *", type="password", key=f"{registro_key}_invitacion"
+          )
+        avisos["codigo"] = st.empty()
 
-        error_invitacion = "El código de invitación no es válido, ya se ha usado o ha caducado."
-        if primer_usuario and not verify_bootstrap_token(token_bootstrap, obtener_token_bootstrap()):
-          errores["codigo"] = "El secreto de configuración inicial no es válido."
-        elif not primer_usuario and not codigo_invitacion.strip():
-          errores["codigo"] = "Introduce el código de invitación."
-        elif not primer_usuario and not errores and not usar_almacenamiento_supabase():
-          if not invitacion_valida(codigo_invitacion):
-            errores["codigo"] = error_invitacion
+        st.markdown("**Fecha de Nacimiento (Día / Mes / Año):**")
+        col_d, col_m, col_a = st.columns(3)
+        with col_d:
+          reg_dia = st.number_input("Día", 1, 31, 15, key=f"{registro_key}_dia")
+        with col_m:
+          reg_mes = st.number_input("Mes", 1, 12, 6, key=f"{registro_key}_mes")
+        with col_a:
+          reg_anio = st.number_input("Año", 1950, 2018, 1998, key=f"{registro_key}_anio")
 
-        for campo, mensaje in errores.items():
-          avisos[campo].error(mensaje)
+        avisos["fecha"] = st.empty()
+        reg_instrumento = st.selectbox(
+            "Instrumento Principal",
+            ["Repenike", "Caja", "Surdo", "Surdo de contra", "Ganza (bailarinas)"],
+            key=f"{registro_key}_instrumento",
+        )
 
-        if not errores:
-          fecha_nac_str = fecha_nac.strftime("%d/%m/%Y")
-          alta_completada = False
-          password_salt, password_hash = hash_password(reg_password)
-          nuevo_usuario = {
-              "rol": "admin" if primer_usuario else "usuario",
-              "password_salt": password_salt,
-              "password_hash": password_hash,
-              "email": email_limpio,
-              "tel": telefono_limpio,
-              "fnac": fecha_nac_str,
-              "instrumento": reg_instrumento,
-              "rgpd": True,
-          }
-          storage = obtener_almacenamiento_google() if usar_almacenamiento_google() else None
-          if storage is not None and usar_almacenamiento_supabase(storage):
-            try:
-              alta_guardada = storage.registrar_usuario(
-                  nombre_limpio, nuevo_usuario, codigo_invitacion,
-                  bootstrap_autorizado=primer_usuario,
-              )
-            except SupabaseRegistrationConflict:
-              alta_guardada = None
-              mensaje_error_alta = (
-                  "No se pudo crear el alta con esos datos. Si ya tenías una cuenta, "
-                  "contacta con Administración para recuperarla. Tu código sigue disponible."
-              )
-            except SupabaseStorageOperationError:
-              alta_guardada = None
-              mensaje_error_alta = "No se pudo guardar el alta. Inténtalo de nuevo en unos instantes."
-            if alta_guardada is None:
-              avisos["codigo"].error(mensaje_error_alta)
-            elif not alta_guardada:
-              mensaje = (
-                  "El acceso inicial ya no está disponible. Recarga la página."
-                  if primer_usuario else error_invitacion
-              )
-              avisos["codigo"].error(mensaje)
+        st.markdown("---")
+        st.markdown(
+            """
+                  <div style="background: rgba(18, 18, 18, 0.7); border: 1px solid rgba(231, 76, 60, 0.3); border-radius: 8px; padding: 10px; margin-bottom: 12px;">
+                      <p style="color: #E74C3C; font-size: 0.75rem; font-weight: 700; margin: 0 0 4px 0;">Protección de Datos y Derechos de Imagen (RGPD)</p>
+                      <p style="color: #AAAAAA; font-size: 0.7rem; margin: 0;">De conformidad con el RGPD (UE 2016/679) y LOPDGDD 3/2018, los datos recabados por SAFARA PERCUSSION serán utilizados para la gestión interna del grupo y autorización de imagen en redes oficiales.</p>
+                  </div>
+                  """,
+            unsafe_allow_html=True,
+        )
+
+        reg_acepta_rgpd = st.checkbox(
+            "Acepto la política de privacidad y autorizo derechos de imagen *",
+            key=f"{registro_key}_rgpd",
+        )
+        avisos["rgpd"] = st.empty()
+
+        btn_reg_submit = st.form_submit_button("SOLICITAR ALTA")
+
+        if btn_reg_submit:
+          nombre_limpio = normalize_display_name(reg_nombre)
+          email_limpio = validate_email(reg_email)
+          telefono_limpio = validate_phone(reg_tel)
+          error_nombre = validate_display_name(nombre_limpio)
+          error_password = validate_password(reg_password)
+          ya_registrado = not registro_supabase and any(
+              normalized_name_key(nombre_limpio) == normalized_name_key(nombre)
+              for nombre in st.session_state.usuarios_registrados
+          )
+          errores = {}
+          if error_nombre:
+            errores["nombre"] = error_nombre
+          elif ya_registrado:
+            errores["nombre"] = "Este nombre ya está registrado en el sistema."
+          if not email_limpio:
+            errores["email"] = "Introduce un correo electrónico válido."
+          if not telefono_limpio:
+            errores["tel"] = (
+                "Introduce un teléfono válido. El número español debe tener 9 dígitos. "
+                "Para otros países, incluye el prefijo internacional."
+            )
+          if error_password:
+            errores["password"] = error_password
+          if not reg_password_confirm:
+            errores["confirm"] = "Repite la contraseña."
+          elif reg_password != reg_password_confirm:
+            errores["confirm"] = "Las contraseñas no coinciden."
+          try:
+            fecha_nac = datetime.date(reg_anio, reg_mes, reg_dia)
+          except ValueError:
+            errores["fecha"] = "Introduce una fecha de nacimiento válida."
+          if not reg_acepta_rgpd:
+            errores["rgpd"] = "Debes aceptar la casilla de Protección de Datos e Imagen."
+
+          error_invitacion = "El código de invitación no es válido, ya se ha usado o ha caducado."
+          if primer_usuario and not verify_bootstrap_token(token_bootstrap, obtener_token_bootstrap()):
+            errores["codigo"] = "El secreto de configuración inicial no es válido."
+          elif not primer_usuario and not codigo_invitacion.strip():
+            errores["codigo"] = "Introduce el código de invitación."
+          elif not primer_usuario and not errores and not usar_almacenamiento_supabase():
+            if not invitacion_valida(codigo_invitacion):
+              errores["codigo"] = error_invitacion
+
+          for campo, mensaje in errores.items():
+            avisos[campo].error(mensaje)
+
+          if not errores:
+            fecha_nac_str = fecha_nac.strftime("%d/%m/%Y")
+            alta_completada = False
+            password_salt, password_hash = hash_password(reg_password)
+            nuevo_usuario = {
+                "rol": "admin" if primer_usuario else "usuario",
+                "password_salt": password_salt,
+                "password_hash": password_hash,
+                "email": email_limpio,
+                "tel": telefono_limpio,
+                "fnac": fecha_nac_str,
+                "instrumento": reg_instrumento,
+                "rgpd": True,
+            }
+            storage = obtener_almacenamiento_google() if usar_almacenamiento_google() else None
+            if storage is not None and usar_almacenamiento_supabase(storage):
+              try:
+                alta_guardada = storage.registrar_usuario(
+                    nombre_limpio, nuevo_usuario, codigo_invitacion,
+                    bootstrap_autorizado=primer_usuario,
+                )
+              except SupabaseRegistrationConflict:
+                alta_guardada = None
+                mensaje_error_alta = (
+                    "No se pudo crear el alta con esos datos. Si ya tenías una cuenta, "
+                    "contacta con Administración para recuperarla. Tu código sigue disponible."
+                )
+              except SupabaseStorageOperationError:
+                alta_guardada = None
+                mensaje_error_alta = "No se pudo guardar el alta. Inténtalo de nuevo en unos instantes."
+              if alta_guardada is None:
+                avisos["codigo"].error(mensaje_error_alta)
+              elif not alta_guardada:
+                mensaje = (
+                    "El acceso inicial ya no está disponible. Recarga la página."
+                    if primer_usuario else error_invitacion
+                )
+                avisos["codigo"].error(mensaje)
+              else:
+                st.session_state.usuarios_registrados[nombre_limpio] = nuevo_usuario
+                registrar_auditoria("alta_usuario", nombre_limpio, nuevo_usuario["rol"])
+                actualizar_informes_y_copias_en_segundo_plano()
+                alta_completada = True
+            elif registro_supabase:
+              avisos["codigo"].error("No se pudo guardar el alta. Inténtalo de nuevo en unos instantes.")
             else:
               st.session_state.usuarios_registrados[nombre_limpio] = nuevo_usuario
-              registrar_auditoria("alta_usuario", nombre_limpio, nuevo_usuario["rol"])
-              actualizar_informes_y_copias_en_segundo_plano()
-              alta_completada = True
-          elif registro_supabase:
-            avisos["codigo"].error("No se pudo guardar el alta. Inténtalo de nuevo en unos instantes.")
-          else:
-            st.session_state.usuarios_registrados[nombre_limpio] = nuevo_usuario
-            if not guardar_usuarios_excel():
-              del st.session_state.usuarios_registrados[nombre_limpio]
-              st.error("No se ha podido guardar el alta. Inténtalo de nuevo.")
-            elif not primer_usuario and not consumir_invitacion(
-                codigo_invitacion, nombre_limpio
-            ):
-              del st.session_state.usuarios_registrados[nombre_limpio]
-              guardar_usuarios_excel()
-              avisos["codigo"].error("No se ha podido confirmar el código. Inténtalo de nuevo.")
-            else:
-              registrar_auditoria("alta_usuario", nombre_limpio, nuevo_usuario["rol"])
-              alta_completada = True
+              if not guardar_usuarios_excel():
+                del st.session_state.usuarios_registrados[nombre_limpio]
+                st.error("No se ha podido guardar el alta. Inténtalo de nuevo.")
+              elif not primer_usuario and not consumir_invitacion(
+                  codigo_invitacion, nombre_limpio
+              ):
+                del st.session_state.usuarios_registrados[nombre_limpio]
+                guardar_usuarios_excel()
+                avisos["codigo"].error("No se ha podido confirmar el código. Inténtalo de nuevo.")
+              else:
+                registrar_auditoria("alta_usuario", nombre_limpio, nuevo_usuario["rol"])
+                alta_completada = True
 
-          if alta_completada:
-            invalidar_usuarios_compartidos()
-            st.session_state.registro_version = registro_version + 1
-            st.session_state.registro_alta_confirmada = True
-            st.rerun()
-    if st.session_state.pop("registro_alta_confirmada", False):
-      st.success("¡Alta creada! Ya puedes acceder con tu contraseña.")
-    st.markdown("</div>", unsafe_allow_html=True)
+            if alta_completada:
+              invalidar_usuarios_compartidos()
+              st.session_state.registro_version = registro_version + 1
+              st.session_state.registro_alta_confirmada = True
+              st.rerun()
+      if st.session_state.pop("registro_alta_confirmada", False):
+        st.success("¡Alta creada! Ya puedes acceder con tu contraseña.")
+      st.markdown("</div>", unsafe_allow_html=True)
 
   st.stop()
 
@@ -4087,33 +4269,8 @@ if seccion_activa == "Administración":
     if seccion_admin == "Safarers":
       st.markdown("## Altas y permisos")
       st.caption("Invitaciones y administración de accesos. Esta zona está separada de la operativa diaria.")
-      st.markdown("#### Crear código de alta")
-      st.caption(
-          "Cada código permite una sola alta y no se guarda en texto visible."
-      )
-      with st.form("form_crear_invitacion", clear_on_submit=True):
-        dias_invitacion = st.selectbox(
-            "Validez del código", [1, 7, 30], format_func=lambda days: f"{days} día(s)"
-        )
-        crear_codigo = st.form_submit_button("GENERAR CÓDIGO DE ALTA")
-        if crear_codigo:
-          codigo_nuevo = crear_invitacion(usuario_actual, dias_invitacion)
-          if codigo_nuevo:
-            st.session_state.ultimo_codigo_invitacion = codigo_nuevo
-            registrar_auditoria("invitacion_creada", usuario_actual, f"{dias_invitacion}d")
-          else:
-            st.error("No se ha podido guardar el código de alta.")
-
-      codigo_mostrado = st.session_state.get("ultimo_codigo_invitacion")
-      if codigo_mostrado:
-        st.success("Código creado. Cópialo y compártelo de forma privada.")
-        st.markdown(
-            f'<div class="codigo-alta-visible">{escapar_html(codigo_mostrado)}</div>',
-            unsafe_allow_html=True,
-        )
-        if st.button("Ocultar código", key="ocultar_codigo_invitacion"):
-          st.session_state.ultimo_codigo_invitacion = None
-          st.rerun()
+      if supabase_storage_enabled(st.secrets):
+        mostrar_bandeja_altas(usuario_actual)
 
       st.markdown("---")
       st.markdown("#### Gestionar personas administradoras")

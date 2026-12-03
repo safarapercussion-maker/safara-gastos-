@@ -138,7 +138,8 @@ mostrar_bandeja_altas('Administrador ficticio')
         self.assertEqual([x.label for x in app.button], ["Aprobar"] * 5)
         app.button(key="aprobar_alta_2").click().run()
         self.assertFalse(app.exception)
-        self.assertEqual(len(app.button), 4)
+        self.assertEqual([x.label for x in app.button].count("Aprobar"), 4)
+        self.assertTrue(app.button(key="alta_aprobada_2").disabled)
         self.assertIn("Solicitud aprobada", app.success[0].value)
 
     def test_alta_publica_solo_pide_nombre_y_correo(self):

@@ -288,6 +288,7 @@ st.markdown(
         outline: 2px solid #ff776a;
         outline-offset: -3px;
     }}
+    .st-key-editar_bolo [data-testid="stExpander"] summary > span,
     [class*="st-key-historial_gasto_"] [data-testid="stExpander"] summary > span {{
         display: flex;
         width: 100%;
@@ -295,6 +296,7 @@ st.markdown(
         align-items: center;
         gap: 10px;
     }}
+    .st-key-editar_bolo [data-testid="stExpander"] summary > span::before,
     [class*="st-key-historial_gasto_"] [data-testid="stExpander"] summary > span::before {{
         content: "";
         display: block;
@@ -306,12 +308,15 @@ st.markdown(
         border-bottom: 2px solid #ff776a;
         transform: rotate(-45deg);
     }}
+    .st-key-editar_bolo [data-testid="stExpander"] details[open] > summary > span::before,
     [class*="st-key-historial_gasto_"] [data-testid="stExpander"] details[open] > summary > span::before {{
         transform: rotate(45deg);
     }}
+    .st-key-editar_bolo [data-testid="stExpander"] summary span:has(> [data-testid="stIconMaterial"]),
     [class*="st-key-historial_gasto_"] [data-testid="stExpander"] summary span:has(> [data-testid="stIconMaterial"]) {{
         display: none;
     }}
+    .st-key-editar_bolo [data-testid="stExpander"] summary > span > div,
     [class*="st-key-historial_gasto_"] [data-testid="stExpander"] summary > span > div {{
         flex: 1 1 auto;
         min-width: 0;
@@ -2063,14 +2068,6 @@ def cargar_bolos_compartidos():
   return cargar_actuaciones_desde_fuentes()
 
 
-if usuario_autenticado_en_sesion() and st.session_state.get("seccion_principal_safara") in {
-    "Nuestras Movidas", "Agenda & Bolos", "Administración"
-}:
-  if supabase_storage_enabled(st.secrets):
-    st.session_state.actuaciones = cargar_bolos_compartidos()
-  elif "actuaciones" not in st.session_state:
-    st.session_state.actuaciones = cargar_actuaciones_desde_fuentes()
-
 # --- CONFESIONARIO PERSISTENTE ---
 if (
     "confesionario_mensajes" not in st.session_state
@@ -2208,9 +2205,6 @@ def guardar_saldo_persistente(usuario):
 @st.fragment
 def render_ajuste_saldo_rapido(usuario):
   """Actualiza el saldo sin reconstruir el resto de Administración."""
-  mensaje_guardado = st.session_state.pop("_saldo_guardado", "")
-  if mensaje_guardado:
-    st.success(mensaje_guardado)
   with st.form("form_ajuste_saldo"):
     nuevo_saldo_input = st.number_input(
         "Nuevo Saldo Total en Caja (€)",
@@ -2226,8 +2220,7 @@ def render_ajuste_saldo_rapido(usuario):
       if guardar_saldo_persistente(usuario):
         st.session_state.pop("paquete_financiero", None)
         registrar_auditoria("saldo_actualizado", usuario)
-        st.session_state["_saldo_guardado"] = "¡Importe actualizado con éxito!"
-        st.rerun(scope="fragment")
+        st.success("¡Importe actualizado con éxito!")
       else:
         st.session_state.saldo_caja = saldo_anterior
         st.error("No se ha podido guardar el saldo.")
@@ -2237,8 +2230,6 @@ def render_lanzador_bolo_prioritario(usuario):
   """Acción operativa principal de Administración, visible al abrir el panel."""
   st.markdown("### Lanzar nueva encuesta de bolo")
   st.caption("Crea la actuación y deja disponible su votación para todo el grupo.")
-  if st.session_state.pop("_confirmacion_bolo_publicado", False):
-    st.success("Encuesta de bolo publicada.")
   with st.form("form_crear_bolo_admin"):
     b_tit = st.text_input("Título de la actuación")
     b_fec = st.date_input("Fecha del evento", datetime.date.today())
@@ -2249,6 +2240,8 @@ def render_lanzador_bolo_prioritario(usuario):
         "Estado inicial", ["CONFIRMADA", "EVALUACION", "STANDBY"]
     )
     btn_guardar_act = st.form_submit_button("PUBLICAR ENCUESTA DE BOLO")
+    if st.session_state.pop("_confirmacion_bolo_publicado", False):
+      st.success("Encuesta de bolo publicada.")
 
     if btn_guardar_act:
       b_tit, b_lug = b_tit.strip(), b_lug.strip()
@@ -2798,11 +2791,11 @@ def mostrar_enlace_alta():
         st.warning("No se pudo verificar el correo en este momento.")
         return
       st.session_state.pop("_enlace_alta_safara", None)
-      st.session_state["_resultado_alta_safara"] = (
-          "Correo verificado. Tu solicitud está pendiente de aprobación." if verificado
-          else "Este enlace ya se usó o caducó. Puedes enviar otra solicitud."
-      )
-      st.rerun()
+      if verificado:
+        st.success("Correo verificado. Tu solicitud está pendiente de aprobación.")
+      else:
+        st.warning("Este enlace ya se usó o caducó. Puedes enviar otra solicitud.")
+      st.button("Volver al acceso", key="volver_desde_verificacion")
     return
   try:
     ficha = solicitud_para_activar(storage, huella)
@@ -2846,15 +2839,14 @@ def mostrar_enlace_alta():
       invalidar_usuarios_compartidos()
       actualizar_informes_y_copias_en_segundo_plano()
       st.session_state.pop("_enlace_alta_safara", None)
-      st.session_state["_resultado_alta_safara"] = "¡Alta completada! Ya puedes entrar con tu nombre y contraseña."
-      st.rerun()
+      st.success("¡Alta completada! Ya puedes entrar con tu nombre y contraseña.")
+  if not st.session_state.get("_enlace_alta_safara"):
+    st.button("Volver al acceso", key="volver_desde_activacion")
 
 
 def mostrar_bandeja_altas(actor):
   st.markdown("#### Solicitudes pendientes")
-  mensaje = st.session_state.pop("_alta_aprobada_safara", "")
-  if mensaje:
-    st.success(mensaje)
+  aprobacion = st.session_state.pop("_alta_aprobada_safara", None)
   storage = almacenamiento_sesiones_navegador()
   config = CorreoGastosConfig.from_secrets(st.secrets)
   if not storage or not config:
@@ -2867,13 +2859,21 @@ def mostrar_bandeja_altas(actor):
     return
   if not pendientes:
     st.caption("No hay solicitudes verificadas pendientes.")
-  for fila in pendientes:
+  filas = list(pendientes)
+  if aprobacion:
+    posicion, aprobada = aprobacion
+    filas.insert(posicion, aprobada)
+  for posicion, fila in enumerate(filas):
     with st.container(border=True):
       texto, accion = st.columns([3, 1], gap="small")
       with texto:
         st.text(fila["nombre"])
         st.caption(escapar_html(fila["email"]))
       with accion:
+        if aprobacion and fila["id"] == aprobada["id"]:
+          st.button("Aprobado", key=f"alta_aprobada_{fila['id']}", disabled=True)
+          st.success("Solicitud aprobada. Correo de activación enviado.")
+          continue
         if st.button("Aprobar", key=f"aprobar_alta_{fila['id']}"):
           try:
             entrega = aprobar_alta(storage, fila["id"], actor)
@@ -2883,7 +2883,7 @@ def mostrar_bandeja_altas(actor):
           if not entrega:
             st.rerun()
           if entregar_enlace_alta(storage, config, entrega, revertir_aprobacion=True):
-            st.session_state["_alta_aprobada_safara"] = "Solicitud aprobada. Correo de activación enviado."
+            st.session_state["_alta_aprobada_safara"] = (posicion, fila)
             st.rerun()
           st.warning("No se pudo enviar el enlace. Puedes reintentar la aprobación.")
 
@@ -3273,12 +3273,14 @@ def siguiente_bolo_confirmado(ahora):
     hora = datetime.time(int(m[1]), int(m[2])) if m else datetime.time(23, 59)
     if datetime.datetime.combine(fecha, hora, tzinfo=ahora.tzinfo) < ahora:
       continue
-    if estado != "CONFIRMADA":
+    candidatos.append((fecha, hora, bolo))
+  for fecha, hora, bolo in sorted(candidatos, key=lambda item: (item[0], item[1])):
+    if str(bolo.get("estado", "")).upper() != "CONFIRMADA":
       votos = obtener_todos_votos_encuesta(f"bolo_{bolo['id']}")
       if votos.empty or int(votos["respuesta"].eq("SI").sum()) < QUORUM_BOLO_MINIMO:
         continue
-    candidatos.append((fecha, hora, bolo))
-  return min(candidatos, key=lambda item: (item[0], item[1]), default=None)
+    return fecha, hora, bolo
+  return None
 
 
 @st.fragment(run_every="15s")
@@ -3292,6 +3294,8 @@ def mostrar_recordatorio_superior():
     st.session_state["_fase_semanal_dibujada"] = fase
   if supabase_storage_enabled(st.secrets):
     st.session_state.actuaciones = cargar_bolos_compartidos()
+  elif "actuaciones" not in st.session_state:
+    st.session_state.actuaciones = cargar_actuaciones_desde_fuentes()
   siguiente = siguiente_bolo_confirmado(ahora)
   if siguiente:
     fecha, _, bolo = siguiente
@@ -4126,6 +4130,8 @@ if seccion_activa == "Administración":
               value=str(ensayo_admin.get("motivo_pausa") or ""),
           )
         guardar_plan = st.form_submit_button("GUARDAR PLAN DEL ENSAYO")
+        if st.session_state.pop("_plan_ensayo_guardado", False):
+          st.success("Plan semanal actualizado. La siguiente semana continuará la alternancia correcta.")
         if guardar_plan:
           storage_plan = obtener_almacenamiento_google() if usar_almacenamiento_google() else None
           if not usar_almacenamiento_supabase(storage_plan):
@@ -4145,7 +4151,7 @@ if seccion_activa == "Administración":
                 st.session_state.pop("_plan_ensayo_actual_cache", None)
                 st.session_state.pop("_plan_ensayo_proximo_cache", None)
                 registrar_auditoria("plan_ensayo_actualizado", usuario_actual)
-                st.success("Plan semanal actualizado. La siguiente semana continuará la alternancia correcta.")
+                st.session_state["_plan_ensayo_guardado"] = True
                 st.rerun()
               else:
                 st.warning("Ese ensayo ya está cerrado y solo queda disponible en el historial.")
@@ -4160,24 +4166,21 @@ if seccion_activa == "Administración":
       st.markdown("---")
       # GESTIÓN Y OPCIÓN DUAL: ANULAR O ELIMINAR ACTUACIONES
       st.markdown("#### Gestionar actuaciones")
-      aviso_edicion = st.session_state.pop("_confirmacion_bolo_edicion", "")
-      if aviso_edicion:
-        st.success(aviso_edicion)
       if st.session_state.actuaciones:
-        opciones_bolos = {
-            f"#{a['id']} - {a['titulo']} ({a['fecha']}) [{a.get('estado', 'CONFIRMADA')}]": (
-                a["id"]
-            )
-            for a in st.session_state.actuaciones
-        }
-        bolo_sel_key = st.selectbox(
+        actuaciones_por_id = {bolo["id"]: bolo for bolo in st.session_state.actuaciones}
+        def etiqueta_bolo(id_bolo):
+          bolo = actuaciones_por_id[id_bolo]
+          return f"#{id_bolo} - {bolo['titulo']} ({bolo['fecha']}) [{bolo.get('estado', 'CONFIRMADA')}]"
+
+        id_sel = st.selectbox(
             "Selecciona la actuación sobre la que deseas actuar:",
-            list(opciones_bolos.keys()),
+            list(actuaciones_por_id), format_func=etiqueta_bolo,
+            key="seleccion_gestion_bolo",
         )
-        id_sel = opciones_bolos[bolo_sel_key]
-        seleccion = next(bolo for bolo in st.session_state.actuaciones if bolo["id"] == id_sel)
+        seleccion = actuaciones_por_id[id_sel]
         if str(seleccion.get("estado", "")).upper() != "ANULADA":
-          with st.expander("Editar actuación"):
+          guardado = st.session_state.pop("_confirmacion_bolo_edicion", None) == id_sel
+          with st.container(key="editar_bolo"), st.expander("Editar actuación", expanded=guardado):
             ficha_edicion = st.session_state.get("_ficha_edicion_bolo")
             if not ficha_edicion or ficha_edicion["id"] != id_sel:
               ficha_edicion = seleccion.copy()
@@ -4194,7 +4197,10 @@ if seccion_activa == "Administración":
               camiseta = st.selectbox("Camiseta", camisetas, index=camisetas.index(ropa_actual.get("camiseta")), format_func=lambda prenda: prenda or "Sin indicar")
               pantalon = st.selectbox("Pantalón", pantalones, index=pantalones.index(ropa_actual.get("pantalon")), format_func=lambda prenda: prenda or "Sin indicar")
               sudadera = st.checkbox("Llevar la sudadera negra Safara", value=bool(ropa_actual.get("sudadera")))
-              if st.form_submit_button("Guardar cambios"):
+              enviar_cambios = st.form_submit_button("Guardar cambios")
+              if guardado:
+                st.success("Actuación actualizada. Se han conservado los votos.")
+              if enviar_cambios:
                 url_mapa = validar_enlace_maps(mapa_editado)
                 try:
                   hora_nueva = datetime.datetime.strptime(hora_editada.strip().lower().removesuffix("h"), "%H:%M").strftime("%H:%Mh")
@@ -4221,7 +4227,7 @@ if seccion_activa == "Administración":
                     cargar_bolos_compartidos.clear()
                     st.session_state.pop("_ficha_edicion_bolo", None)
                     actualizar_informes_y_copias_en_segundo_plano()
-                    st.session_state["_confirmacion_bolo_edicion"] = "Actuación actualizada. Se han conservado los votos."
+                    st.session_state["_confirmacion_bolo_edicion"] = id_sel
                     st.rerun()
                   elif resultado == "desactualizada":
                     cargar_bolos_compartidos.clear()
@@ -4234,7 +4240,10 @@ if seccion_activa == "Administración":
 
         col_a1, col_a2 = st.columns(2)
         with col_a1:
-          if st.button("🚫 Marcar como ANULADA"):
+          anular_bolo = st.button("🚫 Marcar como ANULADA", disabled=seleccion.get("estado") == "ANULADA")
+          if st.session_state.pop("_confirmacion_bolo_anulado", None) == id_sel:
+            st.success("Actuación marcada como anulada.")
+          if anular_bolo:
             storage = obtener_almacenamiento_google() if usar_almacenamiento_google() else None
             if usar_almacenamiento_supabase(storage):
               try:
@@ -4244,23 +4253,23 @@ if seccion_activa == "Administración":
               if not actualizado:
                 st.error("No se ha podido actualizar la actuación.")
                 st.stop()
-            sheet_col_target = None
-            for a in st.session_state.actuaciones:
-              if a["id"] == id_sel:
-                a["estado"] = "ANULADA"
-                sheet_col_target = a.get("sheet_col")
-                break
-            guardar_actuaciones_excel()
+            elif supabase_storage_enabled(st.secrets):
+              st.error("No se puede anular la actuación mientras la base segura no esté disponible.")
+              st.stop()
+            estado_anterior = seleccion.get("estado")
+            seleccion["estado"] = "ANULADA"
+            sheet_col_target = seleccion.get("sheet_col")
+            if not usar_almacenamiento_supabase(storage) and not guardar_actuaciones_excel():
+              seleccion["estado"] = estado_anterior
+              st.stop()
             cargar_bolos_compartidos.clear()
             cambiar_estado_bolo_en_sheets(sheet_col_target, "ANULADA")
-            st.success(
-                "Actuación marcada como ANULADA (registrada en Drive sin"
-                " borrar)."
-            )
+            st.session_state["_confirmacion_bolo_anulado"] = id_sel
             st.rerun()
 
         with col_a2:
-          if st.button("🗑️ Eliminar Definitivamente"):
+          boton_eliminar = st.empty()
+          if boton_eliminar.button("🗑️ Eliminar Definitivamente", key=f"eliminar_actuacion_{id_sel}"):
             storage = obtener_almacenamiento_google() if usar_almacenamiento_google() else None
             if usar_almacenamiento_supabase(storage):
               try:
@@ -4270,19 +4279,19 @@ if seccion_activa == "Administración":
               if not eliminado:
                 st.error("No se ha podido eliminar la actuación.")
                 st.stop()
-            sheet_col_target = None
-            for a in st.session_state.actuaciones:
-              if a["id"] == id_sel:
-                sheet_col_target = a.get("sheet_col")
-                break
-            st.session_state.actuaciones = [
-                a for a in st.session_state.actuaciones if a["id"] != id_sel
-            ]
-            guardar_actuaciones_excel()
+            elif supabase_storage_enabled(st.secrets):
+              st.error("No se puede eliminar la actuación mientras la base segura no esté disponible.")
+              st.stop()
+            sheet_col_target = seleccion.get("sheet_col")
+            actuaciones_anteriores = st.session_state.actuaciones
+            st.session_state.actuaciones = [a for a in actuaciones_anteriores if a["id"] != id_sel]
+            if not usar_almacenamiento_supabase(storage) and not guardar_actuaciones_excel():
+              st.session_state.actuaciones = actuaciones_anteriores
+              st.stop()
             cargar_bolos_compartidos.clear()
             eliminar_bolo_en_sheets(sheet_col_target)
-            st.success("Actuación eliminada totalmente del sistema y de Drive.")
-            st.rerun()
+            boton_eliminar.button("🗑️ Eliminar Definitivamente", disabled=True, key=f"actuacion_eliminada_{id_sel}")
+            st.success("Actuación eliminada.")
       else:
         st.info("No hay actuaciones actualmente registradas.")
 
@@ -4307,8 +4316,6 @@ if seccion_activa == "Administración":
             st.session_state["accion_roles"] = "usuario"
 
       mensaje_rol = st.session_state.pop("_confirmacion_cambio_rol", "")
-      if mensaje_rol:
-        st.success(mensaje_rol)
       accion_roles = st.session_state.get("accion_roles")
       if accion_roles in {"admin", "usuario"}:
         rol_anterior = "usuario" if accion_roles == "admin" else "admin"
@@ -4316,11 +4323,15 @@ if seccion_activa == "Administración":
             nombre for nombre, datos in st.session_state.usuarios_registrados.items()
             if datos.get("rol") == rol_anterior and nombre not in {usuario_actual, nombre_maestro}
         ]
-        if candidatos:
-          with st.form(f"cambio_rol_{accion_roles}"):
+        if candidatos or mensaje_rol:
+          version_rol = st.session_state.get("_form_version_rol", 0)
+          with st.form(f"cambio_rol_{accion_roles}_{version_rol}"):
             persona = st.selectbox("Persona", candidatos)
-            confirmacion = st.checkbox("Confirmo el cambio de permisos.")
-            if st.form_submit_button("Confirmar cambio"):
+            confirmacion = st.checkbox("Confirmo el cambio de permisos.", disabled=not candidatos)
+            confirmar_rol = st.form_submit_button("Confirmar cambio", disabled=not candidatos)
+            if mensaje_rol:
+              st.success(mensaje_rol)
+            if confirmar_rol:
               if not confirmacion:
                 st.warning("Marca la confirmación antes de guardar.")
               else:
@@ -4336,7 +4347,7 @@ if seccion_activa == "Administración":
                       f"{persona} ya tiene acceso a Administración." if accion_roles == "admin"
                       else f"Se ha retirado el acceso a Administración de {persona}."
                   )
-                  st.session_state.pop("accion_roles", None)
+                  st.session_state["_form_version_rol"] = version_rol + 1
                   st.rerun()
                 st.error("No se pudo aplicar el cambio. Comprueba los permisos y vuelve a intentarlo.")
         else:
@@ -4387,14 +4398,16 @@ if seccion_activa == "Administración":
           st.markdown("---")
           st.markdown("#### Desactivar usuarios")
           mensaje_baja = st.session_state.pop("_confirmacion_desactivacion", "")
-          if mensaje_baja:
-            st.success(mensaje_baja)
           otros_socios = [nombre for nombre in st.session_state.usuarios_registrados if nombre != usuario_actual]
-          if otros_socios:
-            with st.form("desactivar_socio_maestro"):
+          if otros_socios or mensaje_baja:
+            version_baja = st.session_state.get("_form_version_baja", 0)
+            with st.form(f"desactivar_socio_maestro_{version_baja}"):
               socio = st.selectbox("Persona a desactivar", otros_socios)
-              confirmar_baja = st.checkbox("Confirmo que esta persona debe perder el acceso.")
-              if st.form_submit_button("Desactivar usuario"):
+              confirmar_baja = st.checkbox("Confirmo que esta persona debe perder el acceso.", disabled=not otros_socios)
+              desactivar_socio = st.form_submit_button("Desactivar usuario", disabled=not otros_socios)
+              if mensaje_baja:
+                st.success(mensaje_baja)
+              if desactivar_socio:
                 if not confirmar_baja:
                   st.warning("Marca la confirmación antes de desactivar.")
                 else:
@@ -4407,6 +4420,7 @@ if seccion_activa == "Administración":
                     st.session_state.usuarios_registrados.pop(socio, None)
                     invalidar_usuarios_compartidos()
                     st.session_state["_confirmacion_desactivacion"] = f"{socio} ya no tiene acceso. Su historial se conserva."
+                    st.session_state["_form_version_baja"] = version_baja + 1
                     st.rerun()
                   st.error("No se pudo desactivar a la persona seleccionada.")
       else:
@@ -4609,7 +4623,8 @@ if seccion_activa == "Administración":
                 f" {formato_espanol(prow['Importe'])} € ({prow['Concepto']})"
             )
           with col_ab2:
-            if st.button("Marcar ABONADO", key=f"abonar_{prow['ID']}"):
+            boton_abono = st.empty()
+            if boton_abono.button("Marcar ABONADO", key=f"abonar_{prow['ID']}"):
               estado_anterior = st.session_state.gastos.loc[
                   st.session_state.gastos["ID"] == prow["ID"], "Reembolsado"
               ].copy()
@@ -4627,8 +4642,8 @@ if seccion_activa == "Administración":
               if gasto_guardado:
                 st.session_state.pop("paquete_financiero", None)
                 actualizar_informes_y_copias_en_segundo_plano()
+                boton_abono.button("Marcar ABONADO", disabled=True, key=f"abonado_{prow['ID']}")
                 st.success(f"Gasto #{prow['ID']} marcado como ABONADO")
-                st.rerun()
               else:
                 st.session_state.gastos.loc[
                     st.session_state.gastos["ID"] == prow["ID"], "Reembolsado"

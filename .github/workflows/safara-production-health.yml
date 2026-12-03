@@ -1,0 +1,34 @@
+name: Comprobación diaria Supabase SAFARA
+
+on:
+  schedule:
+    - cron: "23 7 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/safara-production-health.yml"
+
+permissions:
+  id-token: write
+
+jobs:
+  comprobar-base:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Comprobar la base de producción
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(curl --fail --silent --show-error --max-time 10 \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=safara-prod-db-health" \
+            | jq -er '.value')"
+          echo "::add-mask::$token"
+          curl --fail --silent --show-error --retry 2 --retry-delay 4 --retry-all-errors \
+            --connect-timeout 8 --max-time 16 \
+            -H "Authorization: Bearer $token" \
+            https://swjryjulumjbdvuemvcd.supabase.co/functions/v1/safara-prod-health \
+            | jq -e '.ok == true' > /dev/null
+          echo "Supabase de producción responde a una consulta de lectura."

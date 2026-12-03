@@ -51,6 +51,7 @@ from safara_google_drive_oauth import (
     returning_user_from_state,
 )
 from safara_supabase_storage import (
+    CAMISETAS_ACTUACION, PANTALONES_ACTUACION, SUDADERA_ACTUACION,
     SupabaseSafaraStorage,
     SupabaseRegistrationConflict,
     SupabaseStorageAuthenticationError,
@@ -912,6 +913,8 @@ st.markdown(
     }}
     .safara-bolo-meta {{ display:flex; flex-wrap:wrap; gap:3px 12px; color:#e0d6dd; font-size:.83rem; }}
     .safara-bolo-meta span {{ overflow-wrap:anywhere; min-width:0; }}
+    .safara-bolo-ropa {{ color:#ded4d8; font-size:.8rem; margin:.4rem 0 0; }}
+    .safara-bolo-ropa strong {{ color:#e7a4af; font-weight:600; }}
 
     .st-key-seccion_finanzas [role="radiogroup"] {{ gap:6px !important; }}
     .st-key-seccion_finanzas label[data-baseweb="radio"] {{
@@ -3718,6 +3721,12 @@ if seccion_activa == "Agenda & Bolos":
 
       fecha_y_hora = " · ".join(x for x in (escapar_html(f_ev_str), hora_ev_html) if x)
       lugar_html = f"<span>📍 {lugar_ev_html}</span>" if lugar_ev_html else ""
+      ropa_bolo = ev.get("ropa_actuacion") or {}
+      prendas = [escapar_html(ropa_bolo[prenda]) for prenda in ("camiseta", "pantalon", "sudadera") if ropa_bolo.get(prenda)]
+      ropa_html = (
+          f'<p class="safara-bolo-ropa"><strong>Ropa actuación:</strong> {" · ".join(prendas)}</p>'
+          if es_bolo_confirmado and prendas else ""
+      )
       url_bolo = validar_enlace_maps(ev.get("enlace_maps"))
       mapa_bolo = (
           f'<a class="safara-maps-link" href="{escapar_html(url_bolo)}" target="_blank" '
@@ -3732,7 +3741,7 @@ if seccion_activa == "Agenda & Bolos":
           f'<article class="safara-bolo" style="--estado-bolo:{color_badge}">'
           f'<span class="safara-bolo-estado">{estado_badge}</span><h4>{titulo_ev_html}</h4>'
           f'<div class="safara-bolo-meta"><span>📅 {fecha_y_hora}</span>{lugar_html}</div>'
-          f'{mapa_bolo}{aviso_bolo}</article>',
+          f'{ropa_html}{mapa_bolo}{aviso_bolo}</article>',
           unsafe_allow_html=True,
       )
 
@@ -4178,13 +4187,21 @@ if seccion_activa == "Administración":
               hora_editada = st.text_input("Hora (HH:MM)", value=str(ficha_edicion.get("hora") or "").removesuffix("h"))
               lugar_editado = st.text_input("Lugar", value=ficha_edicion.get("lugar", ""), max_chars=200)
               mapa_editado = st.text_input("Enlace de Google Maps (opcional)", value=ficha_edicion.get("enlace_maps", ""), max_chars=2048)
+              st.caption("Ropa actuación · visible cuando el bolo está confirmado")
+              ropa_actual = ficha_edicion.get("ropa_actuacion") or {}
+              camisetas = (None, *CAMISETAS_ACTUACION)
+              pantalones = (None, *PANTALONES_ACTUACION)
+              camiseta = st.selectbox("Camiseta", camisetas, index=camisetas.index(ropa_actual.get("camiseta")), format_func=lambda prenda: prenda or "Sin indicar")
+              pantalon = st.selectbox("Pantalón", pantalones, index=pantalones.index(ropa_actual.get("pantalon")), format_func=lambda prenda: prenda or "Sin indicar")
+              sudadera = st.checkbox("Llevar la sudadera negra Safara", value=bool(ropa_actual.get("sudadera")))
               if st.form_submit_button("Guardar cambios"):
                 url_mapa = validar_enlace_maps(mapa_editado)
                 try:
                   hora_nueva = datetime.datetime.strptime(hora_editada.strip().lower().removesuffix("h"), "%H:%M").strftime("%H:%Mh")
                 except ValueError:
-                  hora_nueva = None
-                if not hora_nueva or not lugar_editado.strip() or url_mapa is None:
+                  hora_original = str(ficha_edicion.get("hora") or "")
+                  hora_nueva = hora_original if hora_editada == hora_original.removesuffix("h") else None
+                if hora_nueva is None or url_mapa is None:
                   st.error("Revisa la hora, el lugar y el enlace de Google Maps.")
                 else:
                   storage = almacenamiento_sesiones_navegador()
@@ -4192,6 +4209,11 @@ if seccion_activa == "Administración":
                     resultado = storage.editar_actuacion(id_sel, {
                         "hora": hora_nueva, "lugar": lugar_editado, "enlace_maps": url_mapa,
                         "actualizado_en": version,
+                        "ropa_actuacion": {
+                            "camiseta": camiseta,
+                            "pantalon": pantalon,
+                            "sudadera": SUDADERA_ACTUACION if sudadera else None,
+                        },
                     }, usuario_actual) if storage else ""
                   except SupabaseStorageOperationError:
                     resultado = ""

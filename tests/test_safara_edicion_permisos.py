@@ -1,6 +1,7 @@
 """Regresiones de edición de bolos y permisos de administración."""
 
 import datetime as dt
+import json
 import unittest
 from unittest.mock import Mock
 
@@ -46,6 +47,29 @@ class GestionSafaraTests(unittest.TestCase):
         self.assertEqual(args, ("20:30h", "Nuevo local", self.link, "Hora, Lugar, Mapa", 37))
         self.assertFalse(any("safara.votos" in s for s,_ in self.sql()))
 
+
+    def test_guarda_y_retira_ropa_sobre_el_bolo_original(self):
+        ropa = {"camiseta": "camiseta roja Safara", "pantalon": "vaqueros claros"}
+        ficha = {**self.ficha, "hora": "19:00h - 20:00h"}
+        valores = {campo: ficha[campo] for campo in ("hora", "lugar", "enlace_maps")}
+        valores["actualizado_en"] = self.fecha.isoformat()
+        for anterior, nueva in (({}, ropa), (ropa, {})):
+            self.cursor.reset_mock()
+            self.cursor.fetchone.side_effect = [self.admin, {**ficha, "ropa_actuacion": anterior}]
+            self.assertEqual(self.store.editar_actuacion(37, {**valores, "ropa_actuacion": nueva}, "Admin"), "editada")
+            escrituras = [(sql, args) for sql, args in self.sql() if sql.lstrip().startswith("update ")]
+            self.assertEqual(len(escrituras), 1)
+            sql, args = escrituras[0]
+            self.assertIn("ropa_actuacion=", sql)
+            self.assertEqual(args[-1], 37)
+            self.assertEqual(json.loads(args[-2]) if args[-2] else {}, nueva)
+            self.assertFalse(any("safara.votos" in sql for sql, _ in self.sql()))
+
+    def test_rechaza_prenda_que_no_existe(self):
+        valores = {**self.valor, "ropa_actuacion": {"camiseta": "otra camiseta"}}
+        self.assertEqual(self.store.editar_actuacion(37, valores, "Admin"), "invalida")
+        self.cursor.execute.assert_not_called()
+
     def test_edicion_desactualizada_o_sin_permiso_no_escribe(self):
         otras = {**self.ficha, "actualizado_en": self.fecha + dt.timedelta(seconds=1)}
         for rows, resultado in (([None], "denegada"), ([self.admin, otras], "desactualizada")):
@@ -89,3 +113,56 @@ class GestionSafaraTests(unittest.TestCase):
             with self.assertRaises(SupabaseStorageOperationError):
                 operacion()
         self.assertFalse(any(s.lstrip().startswith(("delete ", "update ")) for s,_ in self.sql()))
+
+
+    def test_agenda_solo_muestra_ropa_guardada_en_bolos_confirmados(self):
+        import ast
+        import tempfile
+        from pathlib import Path
+        from streamlit.testing.v1 import AppTest
+
+        fuente = (Path(__file__).resolve().parents[1] / "app.py").read_text(encoding="utf-8")
+        agenda = next(
+            nodo for nodo in ast.parse(fuente).body
+            if isinstance(nodo, ast.If) and ast.unparse(nodo.test) == "seccion_activa == 'Agenda & Bolos'"
+        )
+        preparacion = """
+import datetime
+import html
+import pandas as pd
+import streamlit as st
+seccion_activa = 'Agenda & Bolos'
+QUORUM_BOLO_MINIMO = 8
+usuario_actual = 'Socio ficticio'
+def obtener_todos_votos_encuesta(key):
+    return pd.DataFrame()
+def escapar_html(texto):
+    return html.escape(str(texto or ''))
+def validar_enlace_maps(url):
+    return ''
+def render_control_encuesta_en_vivo(*args):
+    pass
+def mostrar_historico_actuaciones():
+    pass
+base = dict(fecha='2026-12-31', hora='19:30h', lugar='Local ficticio')
+st.session_state.actuaciones = [
+    dict(base, id=1, titulo='Confirmada con ropa', estado='CONFIRMADA',
+         ropa_actuacion={'camiseta': 'camiseta roja Safara', 'pantalon': 'vaqueros claros'}),
+    dict(base, id=2, titulo='Confirmada sin ropa', estado='CONFIRMADA'),
+    dict(base, id=3, titulo='Standby con ropa', estado='STANDBY',
+         ropa_actuacion={'sudadera': 'sudadera negra Safara'}),
+    dict(base, id=4, titulo='Anulada con ropa', estado='ANULADA',
+         ropa_actuacion={'camiseta': 'camiseta blanca Safara'}),
+]
+"""
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1]) as directorio:
+            archivo = Path(directorio) / "agenda_aislada.py"
+            archivo.write_text(preparacion + "\n" + ast.unparse(agenda), encoding="utf-8")
+            app = AppTest.from_file(str(archivo)).run()
+        self.assertFalse(app.exception)
+        fichas = [bloque.value for bloque in app.markdown if '<article class="safara-bolo"' in bloque.value]
+        self.assertEqual(len(fichas), 4)
+        visibles = [ficha for ficha in fichas if "Ropa actuación:" in ficha]
+        self.assertEqual(len(visibles), 1)
+        self.assertIn("camiseta roja Safara · vaqueros claros", visibles[0])
+        self.assertLess(visibles[0].index("Local ficticio"), visibles[0].index("Ropa actuación:"))

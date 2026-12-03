@@ -7,6 +7,7 @@ datos permanece en Streamlit Secrets y nunca se escribe en Git.
 from __future__ import annotations
 
 import datetime as dt
+import json
 import time
 from dataclasses import dataclass
 from decimal import Decimal
@@ -31,6 +32,11 @@ class SupabaseRegistrationConflict(SupabaseStorageOperationError):
 
 class SupabaseStorageAuthenticationError(SupabaseStorageOperationError):
     """La contraseña configurada no permite abrir la conexión privada."""
+
+
+CAMISETAS_ACTUACION = ("camiseta roja Safara", "camiseta negra Safara", "camiseta blanca Safara")
+PANTALONES_ACTUACION = ("vaqueros claros", "pantalón negro")
+SUDADERA_ACTUACION = "sudadera negra Safara"
 
 
 _SECRET_SECTIONS = ("safara_supabase_storage", "safara_google_storage")
@@ -465,7 +471,8 @@ class SupabaseSafaraStorage:
                 v.respuesta, v.actualizado_en from safara.votos v
                 join safara.usuarios u on u.id=v.usuario_id""",
             "Actuaciones": """select id, titulo, fecha, hora, lugar, estado, enlace_maps,
-                actualizado_en, cambios_aviso, id + 2 as sheet_col from safara.actuaciones order by fecha, id""",
+                actualizado_en, cambios_aviso, to_jsonb(a)->'ropa_actuacion' as ropa_actuacion,
+                id + 2 as sheet_col from safara.actuaciones a order by fecha, id""",
             "Gastos": """select g.id as \"ID\", g.referencia_anual as \"Referencia\", g.fecha as \"Fecha\", u.nombre as \"Usuario\",
                 g.concepto as \"Concepto\", g.importe as \"Importe\", g.fichero as \"Fichero\",
                 g.estado_reembolso as \"Reembolsado\", coalesce(g.enlace_ticket, '') as \"Enlace Ticket\",
@@ -993,9 +1000,19 @@ class SupabaseSafaraStorage:
         try:
             hora = dt.datetime.strptime(data["hora"], "%H:%Mh").strftime("%H:%Mh")
         except (TypeError, ValueError):
+            hora = None
+        if len(lugar) > 200 or enlace is None:
             return "invalida"
-        if not lugar or len(lugar) > 200 or enlace is None:
+        ropa = data.get("ropa_actuacion", {})
+        if (
+            not isinstance(ropa, dict)
+            or ropa.keys() - {"camiseta", "pantalon", "sudadera"}
+            or ropa.get("camiseta") not in (*CAMISETAS_ACTUACION, None)
+            or ropa.get("pantalon") not in (*PANTALONES_ACTUACION, None)
+            or ropa.get("sudadera") not in (SUDADERA_ACTUACION, None)
+        ):
             return "invalida"
+        ropa = {prenda: valor for prenda, valor in ropa.items() if valor is not None}
 
         def callback(cursor):
             cursor.execute("select pg_advisory_xact_lock(hashtext('safara-role-management'))")
@@ -1003,26 +1020,40 @@ class SupabaseSafaraStorage:
             if not permisos:
                 return "denegada"
             cursor.execute(
-                """select hora, lugar, enlace_maps, estado, actualizado_en
-                   from safara.actuaciones where id=%s for update""", (actuacion_id,),
+                """select hora, lugar, enlace_maps, estado, actualizado_en, to_jsonb(a)->'ropa_actuacion' as ropa_actuacion
+                   from safara.actuaciones a where id=%s for update""", (actuacion_id,),
             )
             anterior = cursor.fetchone()
             if not anterior or anterior["estado"] == "ANULADA":
                 return "no_disponible"
             if anterior["actualizado_en"].isoformat() != data["actualizado_en"]:
                 return "desactualizada"
+            if hora is None and data["hora"] != str(anterior["hora"] or ""):
+                return "invalida"
+            hora_final = hora if hora is not None else data["hora"]
+            if not lugar and str(anterior["lugar"] or "").strip():
+                return "invalida"
             cambios = [
                 etiqueta for campo, valor, etiqueta in (
-                    ("hora", hora, "Hora"), ("lugar", lugar, "Lugar"), ("enlace_maps", enlace, "Mapa"),
+                    ("hora", hora_final, "Hora"), ("lugar", lugar, "Lugar"), ("enlace_maps", enlace, "Mapa"),
                 ) if str(anterior[campo] or "") != valor
             ]
-            if not cambios:
+            ropa_cambiada = "ropa_actuacion" in data and ropa != (anterior.get("ropa_actuacion") or {})
+            if not cambios and not ropa_cambiada:
                 return "sin_cambios"
+            if ropa_cambiada:
+                cursor.execute(
+                    """update safara.actuaciones set hora=%s, lugar=%s, enlace_maps=%s,
+                       cambios_aviso=coalesce(%s, cambios_aviso), ropa_actuacion=%s::jsonb where id=%s""",
+                    (hora_final, lugar, enlace, ", ".join(cambios) or None, json.dumps(ropa) if ropa else None, actuacion_id),
+                )
+                cambios.append("Ropa actuación")
+            else:
+                cursor.execute(
+                    """update safara.actuaciones set hora=%s, lugar=%s, enlace_maps=%s, cambios_aviso=%s
+                       where id=%s""", (hora_final, lugar, enlace, ", ".join(cambios), actuacion_id),
+                )
             aviso = ", ".join(cambios)
-            cursor.execute(
-                """update safara.actuaciones set hora=%s, lugar=%s, enlace_maps=%s, cambios_aviso=%s
-                   where id=%s""", (hora, lugar, enlace, aviso, actuacion_id),
-            )
             cursor.execute(
                 "insert into safara.auditoria (evento, usuario_id, detalle) values (%s,%s,%s)",
                 ("actuacion_editada", permisos["id"], f"Actuación {actuacion_id}: {aviso}"),

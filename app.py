@@ -28,6 +28,7 @@ from safara_security import (
     validate_password,
     validate_phone,
     validate_receipt_upload,
+    validar_enlace_maps,
     verify_bootstrap_token,
     verify_invitation_code,
     verify_password,
@@ -489,6 +490,15 @@ st.markdown(
         -webkit-text-fill-color: #FFF4F2 !important;
     }}
 
+    .st-key-acciones_roles [data-testid="stHorizontalBlock"] {{ flex-wrap:nowrap !important; gap:8px; }}
+    .st-key-acciones_roles [data-testid="stColumn"] {{ flex:0 1 auto !important; width:auto !important; min-width:0 !important; }}
+    .st-key-acciones_roles [data-testid="stButton"] > button {{
+        width:auto !important; min-height:44px !important; padding:4px 10px !important;
+        margin:0 !important; background:#271d21 !important; border:1px solid #925653 !important;
+        text-transform:none !important; box-shadow:none !important;
+    }}
+    .st-key-acciones_roles button p {{ font-size:.76rem !important; color:#fff1ec !important; white-space:nowrap; }}
+
     .instrument-heading {{
         color: #C9D3DF;
         font-size: 0.78rem;
@@ -947,7 +957,7 @@ st.markdown(
     .safara-ensayo-tarjeta h4 {{ margin:0 !important; padding:0 !important; color:#fff2ec !important; }}
     .safara-ensayo-fecha {{ color:#fff2ec; font-size:.96rem; }}
     .safara-ensayo-sede {{ display:flex; flex-wrap:wrap; column-gap:8px; align-items:center; color:#e9dee4; font-size:.85rem; }}
-    .safara-ensayo-sede .safara-maps-link {{
+    .safara-maps-link {{
         display:inline-flex; align-items:center; min-height:44px; padding:2px 4px;
         text-decoration:none !important; color:#ffedf0 !important;
     }}
@@ -2039,14 +2049,18 @@ def cargar_actuaciones_desde_fuentes():
   return acts
 
 
-if (
-    "actuaciones" not in st.session_state
-    and usuario_autenticado_en_sesion()
-    and st.session_state.get("seccion_principal_safara") in {
-        "Nuestras Movidas", "Agenda & Bolos", "Administración"
-    }
-):
-  st.session_state.actuaciones = cargar_actuaciones_desde_fuentes()
+@st.cache_data(ttl=15, show_spinner=False, max_entries=1)
+def cargar_bolos_compartidos():
+  return cargar_actuaciones_desde_fuentes()
+
+
+if usuario_autenticado_en_sesion() and st.session_state.get("seccion_principal_safara") in {
+    "Nuestras Movidas", "Agenda & Bolos", "Administración"
+}:
+  if supabase_storage_enabled(st.secrets):
+    st.session_state.actuaciones = cargar_bolos_compartidos()
+  elif "actuaciones" not in st.session_state:
+    st.session_state.actuaciones = cargar_actuaciones_desde_fuentes()
 
 # --- CONFESIONARIO PERSISTENTE ---
 if (
@@ -2248,7 +2262,8 @@ def render_lanzador_bolo_prioritario(usuario):
     b_tit = st.text_input("Título de la actuación")
     b_fec = st.date_input("Fecha del evento", datetime.date.today())
     b_hor = st.text_input("Hora", value="19:00h")
-    b_lug = st.text_input("Lugar / municipio")
+    b_lug = st.text_input("Lugar / municipio", max_chars=200)
+    b_mapa = st.text_input("Enlace de Google Maps (opcional)", max_chars=2048)
     b_est = st.selectbox(
         "Estado inicial", ["CONFIRMADA", "EVALUACION", "STANDBY"]
     )
@@ -2256,6 +2271,10 @@ def render_lanzador_bolo_prioritario(usuario):
 
     if btn_guardar_act:
       b_tit, b_lug = b_tit.strip(), b_lug.strip()
+      mapa = validar_enlace_maps(b_mapa)
+      if mapa is None:
+        st.error("Pega un enlace de Google Maps obtenido con Compartir → Copiar enlace.")
+        return
       if not (b_tit and b_lug):
         st.error("Completa el título y el lugar antes de publicar.")
         return
@@ -2279,7 +2298,7 @@ def render_lanzador_bolo_prioritario(usuario):
         try:
           nueva_actuacion = storage.crear_actuacion({
               "titulo": b_tit, "fecha": b_fec, "hora": b_hor,
-              "lugar": b_lug, "estado": b_est,
+              "lugar": b_lug, "estado": b_est, "enlace_maps": mapa,
           }, usuario)
         except SupabaseStorageOperationError:
           nueva_actuacion = None
@@ -2287,6 +2306,7 @@ def render_lanzador_bolo_prioritario(usuario):
           st.error("No se ha podido guardar la actuación.")
         else:
           st.session_state.actuaciones.append(nueva_actuacion)
+          cargar_bolos_compartidos.clear()
           registrar_auditoria("actuacion_creada", usuario, b_tit)
           st.session_state["_confirmacion_bolo_publicado"] = True
           st.rerun()
@@ -2308,7 +2328,7 @@ def render_lanzador_bolo_prioritario(usuario):
         return
       st.session_state.actuaciones.append({
           "id": nuevo_id_act, "titulo": b_tit, "fecha": b_fec, "hora": b_hor,
-          "lugar": b_lug, "estado": b_est, "sheet_col": sheet_col_asignado,
+          "lugar": b_lug, "estado": b_est, "sheet_col": sheet_col_asignado, "enlace_maps": mapa,
       })
       if guardar_actuaciones_excel():
         registrar_auditoria("actuacion_creada", usuario, b_tit)
@@ -2559,12 +2579,22 @@ def obtener_token_bootstrap():
     return ""
 
 
+def consultar_permisos_administracion(nombre):
+  if not nombre:
+    return {}
+  if not supabase_storage_enabled(st.secrets):
+    return {"administrador": st.session_state.usuarios_registrados.get(nombre, {}).get("rol") == "admin"}
+  storage = almacenamiento_sesiones_navegador()
+  if storage is None:
+    return {}
+  try:
+    return storage.permisos_administracion(nombre)
+  except SupabaseStorageOperationError:
+    return {}
+
+
 def es_administrador(nombre):
-  return bool(
-      nombre
-      and st.session_state.usuarios_registrados.get(nombre, {}).get("rol")
-      == "admin"
-  )
+  return bool(consultar_permisos_administracion(nombre).get("administrador"))
 
 
 def almacenamiento_sesiones_navegador():
@@ -2758,7 +2788,7 @@ if not st.session_state.usuario_autenticado:
     with st.form("form_acceso_safarers", border=False):
       nombre_ingresado = st.text_input(
           "Nombre y apellidos",
-          placeholder="Como aparecen en tu alta",
+          placeholder="Introduce tu usuario",
           autocomplete="username",
           max_chars=120,
           key="nombre_acceso_safara",
@@ -3099,6 +3129,8 @@ def mostrar_recordatorio_superior():
       recargar_votos_sin_bloquear()
       st.rerun()
     st.session_state["_fase_semanal_dibujada"] = fase
+  if supabase_storage_enabled(st.secrets):
+    st.session_state.actuaciones = cargar_bolos_compartidos()
   siguiente = siguiente_bolo_confirmado(ahora)
   if siguiente:
     fecha, _, bolo = siguiente
@@ -3528,10 +3560,21 @@ if seccion_activa == "Agenda & Bolos":
 
       fecha_y_hora = " · ".join(x for x in (escapar_html(f_ev_str), hora_ev_html) if x)
       lugar_html = f"<span>📍 {lugar_ev_html}</span>" if lugar_ev_html else ""
+      url_bolo = validar_enlace_maps(ev.get("enlace_maps"))
+      mapa_bolo = (
+          f'<a class="safara-maps-link" href="{escapar_html(url_bolo)}" target="_blank" '
+          'rel="noopener noreferrer"><span>📍 Cómo llegar ›</span></a>'
+          if url_bolo and not es_anulada else ""
+      )
+      aviso_bolo = (
+          f'<p class="safara-bolo-meta">Actualizado · {escapar_html(ev["cambios_aviso"])}</p>'
+          if ev.get("cambios_aviso") and not es_anulada else ""
+      )
       st.markdown(
           f'<article class="safara-bolo" style="--estado-bolo:{color_badge}">'
           f'<span class="safara-bolo-estado">{estado_badge}</span><h4>{titulo_ev_html}</h4>'
-          f'<div class="safara-bolo-meta"><span>📅 {fecha_y_hora}</span>{lugar_html}</div></article>',
+          f'<div class="safara-bolo-meta"><span>📅 {fecha_y_hora}</span>{lugar_html}</div>'
+          f'{mapa_bolo}{aviso_bolo}</article>',
           unsafe_allow_html=True,
       )
 
@@ -3854,7 +3897,8 @@ if seccion_activa == "Caja & Finanzas":
 
 # --- PESTAÑA 4: PANEL DE ADMINISTRACIÓN ---
 if seccion_activa == "Administración":
-  if not es_administrador(usuario_actual):
+  permisos_admin = consultar_permisos_administracion(usuario_actual)
+  if not permisos_admin.get("administrador"):
     st.info("Esta sección está disponible solo para personas administradoras.")
   else:
     st.success("Acceso de Administración Autorizado")
@@ -3941,7 +3985,10 @@ if seccion_activa == "Administración":
 
       st.markdown("---")
       # GESTIÓN Y OPCIÓN DUAL: ANULAR O ELIMINAR ACTUACIONES
-      st.markdown("#### Gestionar / Anular / Eliminar Actuaciones")
+      st.markdown("#### Gestionar actuaciones")
+      aviso_edicion = st.session_state.pop("_confirmacion_bolo_edicion", "")
+      if aviso_edicion:
+        st.success(aviso_edicion)
       if st.session_state.actuaciones:
         opciones_bolos = {
             f"#{a['id']} - {a['titulo']} ({a['fecha']}) [{a.get('estado', 'CONFIRMADA')}]": (
@@ -3954,6 +4001,49 @@ if seccion_activa == "Administración":
             list(opciones_bolos.keys()),
         )
         id_sel = opciones_bolos[bolo_sel_key]
+        seleccion = next(bolo for bolo in st.session_state.actuaciones if bolo["id"] == id_sel)
+        if str(seleccion.get("estado", "")).upper() != "ANULADA":
+          with st.expander("Editar actuación"):
+            ficha_edicion = st.session_state.get("_ficha_edicion_bolo")
+            if not ficha_edicion or ficha_edicion["id"] != id_sel:
+              ficha_edicion = seleccion.copy()
+              st.session_state["_ficha_edicion_bolo"] = ficha_edicion
+            version = ficha_edicion.get("actualizado_en")
+            with st.form(f"editar_actuacion_{id_sel}_{version}"):
+              hora_editada = st.text_input("Hora (HH:MM)", value=str(ficha_edicion.get("hora") or "").removesuffix("h"))
+              lugar_editado = st.text_input("Lugar", value=ficha_edicion.get("lugar", ""), max_chars=200)
+              mapa_editado = st.text_input("Enlace de Google Maps (opcional)", value=ficha_edicion.get("enlace_maps", ""), max_chars=2048)
+              if st.form_submit_button("Guardar cambios"):
+                url_mapa = validar_enlace_maps(mapa_editado)
+                try:
+                  hora_nueva = datetime.datetime.strptime(hora_editada.strip().lower().removesuffix("h"), "%H:%M").strftime("%H:%Mh")
+                except ValueError:
+                  hora_nueva = None
+                if not hora_nueva or not lugar_editado.strip() or url_mapa is None:
+                  st.error("Revisa la hora, el lugar y el enlace de Google Maps.")
+                else:
+                  storage = almacenamiento_sesiones_navegador()
+                  try:
+                    resultado = storage.editar_actuacion(id_sel, {
+                        "hora": hora_nueva, "lugar": lugar_editado, "enlace_maps": url_mapa,
+                        "actualizado_en": version,
+                    }, usuario_actual) if storage else ""
+                  except SupabaseStorageOperationError:
+                    resultado = ""
+                  if resultado == "editada":
+                    cargar_bolos_compartidos.clear()
+                    st.session_state.pop("_ficha_edicion_bolo", None)
+                    actualizar_informes_y_copias_en_segundo_plano()
+                    st.session_state["_confirmacion_bolo_edicion"] = "Actuación actualizada. Se han conservado los votos."
+                    st.rerun()
+                  elif resultado == "desactualizada":
+                    cargar_bolos_compartidos.clear()
+                    st.session_state.pop("_ficha_edicion_bolo", None)
+                    st.warning("Otra persona ha modificado la actuación. Vuelve a abrir la ficha antes de guardar.")
+                  elif resultado == "sin_cambios":
+                    st.info("La actuación ya tiene esos datos.")
+                  else:
+                    st.error("No se pudo guardar el cambio. Comprueba el acceso y vuelve a intentarlo.")
 
         col_a1, col_a2 = st.columns(2)
         with col_a1:
@@ -3961,7 +4051,7 @@ if seccion_activa == "Administración":
             storage = obtener_almacenamiento_google() if usar_almacenamiento_google() else None
             if usar_almacenamiento_supabase(storage):
               try:
-                actualizado = storage.cambiar_estado_actuacion(id_sel, "ANULADA")
+                actualizado = storage.cambiar_estado_actuacion(id_sel, "ANULADA", actor=usuario_actual)
               except SupabaseStorageOperationError:
                 actualizado = False
               if not actualizado:
@@ -3974,6 +4064,7 @@ if seccion_activa == "Administración":
                 sheet_col_target = a.get("sheet_col")
                 break
             guardar_actuaciones_excel()
+            cargar_bolos_compartidos.clear()
             cambiar_estado_bolo_en_sheets(sheet_col_target, "ANULADA")
             st.success(
                 "Actuación marcada como ANULADA (registrada en Drive sin"
@@ -3986,7 +4077,7 @@ if seccion_activa == "Administración":
             storage = obtener_almacenamiento_google() if usar_almacenamiento_google() else None
             if usar_almacenamiento_supabase(storage):
               try:
-                eliminado = storage.eliminar_actuacion(id_sel)
+                eliminado = storage.eliminar_actuacion(id_sel, actor=usuario_actual)
               except SupabaseStorageOperationError:
                 eliminado = False
               if not eliminado:
@@ -4001,6 +4092,7 @@ if seccion_activa == "Administración":
                 a for a in st.session_state.actuaciones if a["id"] != id_sel
             ]
             guardar_actuaciones_excel()
+            cargar_bolos_compartidos.clear()
             eliminar_bolo_en_sheets(sheet_col_target)
             st.success("Actuación eliminada totalmente del sistema y de Drive.")
             st.rerun()
@@ -4042,73 +4134,51 @@ if seccion_activa == "Administración":
 
       st.markdown("---")
       st.markdown("#### Gestionar personas administradoras")
-      personas_normales = [
-          nombre for nombre, datos in st.session_state.usuarios_registrados.items()
-          if datos.get("rol") == "usuario"
-      ]
-      if personas_normales:
-        with st.form("form_conceder_administracion"):
-          futuro_admin = st.selectbox(
-              "Persona a autorizar como administradora", personas_normales
-          )
-          confirmar_permiso = st.checkbox(
-              "Confirmo que esta persona debe acceder a Administración."
-          )
-          conceder_permiso = st.form_submit_button("AUTORIZAR ADMINISTRACIÓN")
-          if conceder_permiso:
-            if not confirmar_permiso:
-              st.warning("Confirma la autorización antes de continuar.")
-            else:
-              storage = obtener_almacenamiento_google() if usar_almacenamiento_google() else None
-              try:
-                actualizado = (
-                    storage.actualizar_rol_usuario(futuro_admin, "admin", usuario_actual)
-                    if usar_almacenamiento_supabase(storage) else False
-                )
-              except SupabaseStorageOperationError:
-                actualizado = False
-              if actualizado:
-                st.session_state.usuarios_registrados[futuro_admin]["rol"] = "admin"
-                invalidar_usuarios_compartidos()
-                st.success("Permiso concedido. Esa persona debe cerrar sesión y volver a entrar.")
-                st.rerun()
-              else:
-                st.error("No se ha podido conceder el permiso de administración.")
-      else:
-        st.info("No hay personas usuarias pendientes de autorización.")
+      nombre_maestro = permisos_admin.get("maestro_nombre")
+      with st.container(key="acciones_roles"):
+        agregar_col, retirar_col = st.columns(2, gap="small")
+        with agregar_col:
+          if st.button("Añadir admin", key="seleccionar_anadir_admin"):
+            st.session_state["accion_roles"] = "admin"
+        with retirar_col:
+          if st.button("Retirar admin", key="seleccionar_retirar_admin"):
+            st.session_state["accion_roles"] = "usuario"
 
-      otros_admins = [
-          nombre for nombre, datos in st.session_state.usuarios_registrados.items()
-          if datos.get("rol") == "admin" and nombre != usuario_actual
-      ]
-      if otros_admins:
-        with st.form("form_retirar_administracion"):
-          admin_a_retirar = st.selectbox(
-              "Persona a devolver a usuario normal", otros_admins
-          )
-          confirmar_retirada = st.checkbox(
-              "Confirmo la retirada del acceso de Administración."
-          )
-          retirar_permiso = st.form_submit_button("RETIRAR ADMINISTRACIÓN")
-          if retirar_permiso:
-            if not confirmar_retirada:
-              st.warning("Confirma la retirada antes de continuar.")
-            else:
-              storage = obtener_almacenamiento_google() if usar_almacenamiento_google() else None
-              try:
-                actualizado = (
-                    storage.actualizar_rol_usuario(admin_a_retirar, "usuario", usuario_actual)
-                    if usar_almacenamiento_supabase(storage) else False
-                )
-              except SupabaseStorageOperationError:
-                actualizado = False
-              if actualizado:
-                st.session_state.usuarios_registrados[admin_a_retirar]["rol"] = "usuario"
-                invalidar_usuarios_compartidos()
-                st.success("Acceso de Administración retirado.")
-                st.rerun()
+      mensaje_rol = st.session_state.pop("_confirmacion_cambio_rol", "")
+      if mensaje_rol:
+        st.success(mensaje_rol)
+      accion_roles = st.session_state.get("accion_roles")
+      if accion_roles in {"admin", "usuario"}:
+        rol_anterior = "usuario" if accion_roles == "admin" else "admin"
+        candidatos = [
+            nombre for nombre, datos in st.session_state.usuarios_registrados.items()
+            if datos.get("rol") == rol_anterior and nombre not in {usuario_actual, nombre_maestro}
+        ]
+        if candidatos:
+          with st.form(f"cambio_rol_{accion_roles}"):
+            persona = st.selectbox("Persona", candidatos)
+            confirmacion = st.checkbox("Confirmo el cambio de permisos.")
+            if st.form_submit_button("Confirmar cambio"):
+              if not confirmacion:
+                st.warning("Marca la confirmación antes de guardar.")
               else:
-                st.error("No se ha podido retirar el permiso de administración.")
+                storage = almacenamiento_sesiones_navegador()
+                try:
+                  cambiado = storage.actualizar_rol_usuario(persona, accion_roles, usuario_actual) if storage else False
+                except SupabaseStorageOperationError:
+                  cambiado = False
+                if cambiado:
+                  st.session_state.usuarios_registrados[persona]["rol"] = accion_roles
+                  invalidar_usuarios_compartidos()
+                  st.session_state["_confirmacion_cambio_rol"] = (
+                      f"{persona} ya tiene acceso a Administración." if accion_roles == "admin"
+                      else f"Se ha retirado el acceso a Administración de {persona}."
+                  )
+                  st.session_state.pop("accion_roles", None)
+                  st.rerun()
+                st.error("No se pudo aplicar el cambio. Comprueba los permisos y vuelve a intentarlo.")
+        else:
+          st.info("No hay personas disponibles para esta acción.")
 
       st.markdown("---")
       # --- SUGERENCIAS SAFARERS ---
@@ -4151,43 +4221,32 @@ if seccion_activa == "Administración":
             mime="text/csv",
         )
 
-        st.markdown("---")
-        st.markdown("#### Depurar / Eliminar Usuarios Duplicados")
-        socios_lista = list(st.session_state.usuarios_registrados.keys())
-        socio_a_borrar = st.selectbox(
-            "Selecciona el usuario que quieras eliminar:", socios_lista
-        )
-
-        if st.button("Eliminar Socio Seleccionado"):
-          es_ultimo_admin = (
-              st.session_state.usuarios_registrados[socio_a_borrar].get("rol")
-              == "admin"
-              and sum(
-                  user.get("rol") == "admin"
-                  for user in st.session_state.usuarios_registrados.values()
-              ) == 1
-          )
-          if es_ultimo_admin:
-            st.error("No se puede eliminar a la última persona administradora.")
-          else:
-            usuario_eliminado = st.session_state.usuarios_registrados.pop(
-                socio_a_borrar
-            )
-            storage = obtener_almacenamiento_google() if usar_almacenamiento_google() else None
-            if usar_almacenamiento_supabase(storage):
-              try:
-                usuario_guardado = storage.desactivar_usuario(socio_a_borrar)
-              except SupabaseStorageOperationError:
-                usuario_guardado = False
-            else:
-              usuario_guardado = guardar_usuarios_excel()
-            if usuario_guardado:
-              invalidar_usuarios_compartidos()
-              st.success(f"Usuario '{socio_a_borrar}' eliminado correctamente.")
-              st.rerun()
-            else:
-              st.session_state.usuarios_registrados[socio_a_borrar] = usuario_eliminado
-              st.error("No se ha podido guardar el cambio.")
+        if permisos_admin.get("maestro"):
+          st.markdown("---")
+          st.markdown("#### Desactivar usuarios")
+          mensaje_baja = st.session_state.pop("_confirmacion_desactivacion", "")
+          if mensaje_baja:
+            st.success(mensaje_baja)
+          otros_socios = [nombre for nombre in st.session_state.usuarios_registrados if nombre != usuario_actual]
+          if otros_socios:
+            with st.form("desactivar_socio_maestro"):
+              socio = st.selectbox("Persona a desactivar", otros_socios)
+              confirmar_baja = st.checkbox("Confirmo que esta persona debe perder el acceso.")
+              if st.form_submit_button("Desactivar usuario"):
+                if not confirmar_baja:
+                  st.warning("Marca la confirmación antes de desactivar.")
+                else:
+                  storage = almacenamiento_sesiones_navegador()
+                  try:
+                    desactivado = storage.desactivar_usuario(socio, actor=usuario_actual) if storage else False
+                  except SupabaseStorageOperationError:
+                    desactivado = False
+                  if desactivado:
+                    st.session_state.usuarios_registrados.pop(socio, None)
+                    invalidar_usuarios_compartidos()
+                    st.session_state["_confirmacion_desactivacion"] = f"{socio} ya no tiene acceso. Su historial se conserva."
+                    st.rerun()
+                  st.error("No se pudo desactivar a la persona seleccionada.")
       else:
         st.info("No hay socios registrados en el sistema.")
 

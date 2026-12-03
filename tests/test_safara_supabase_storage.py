@@ -29,7 +29,7 @@ def storage_with(cursor):
 class RoleManagementTests(unittest.TestCase):
     def test_admin_can_promote_a_normal_user_and_audit_is_written(self):
         cursor = FakeCursor([
-            {"id": "admin-id", "rol": "admin"},
+            {"id": "admin-id", "maestro_id": "id-maestro"},
             {"id": "user-id", "rol": "usuario", "nombre": "Persona Prueba"},
         ])
 
@@ -45,7 +45,7 @@ class RoleManagementTests(unittest.TestCase):
 
     def test_cannot_demote_the_last_administrator(self):
         cursor = FakeCursor([
-            {"id": "admin-id", "rol": "admin"},
+            {"id": "admin-id", "maestro_id": "id-maestro"},
             {"id": "other-admin-id", "rol": "admin", "nombre": "Otro Admin"},
             {"total": 1},
         ])

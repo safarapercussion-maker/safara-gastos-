@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from safara_ensayos import UBICACION_BARA, UBICACION_ZIZUR
-from safara_security import verify_invitation_code
+from safara_security import validar_enlace_maps, verify_invitation_code
 
 
 class SupabaseStorageConfigurationError(RuntimeError):
@@ -275,6 +275,28 @@ class SupabaseSafaraStorage:
 
         self._run(callback)
 
+    @staticmethod
+    def _administrador_activo(cursor, actor: str):
+        cursor.execute(
+            """select u.id, c.usuario_id as maestro_id, m.nombre as maestro_nombre
+               from safara.usuarios u
+               left join safara.control_administracion c on c.unico
+               left join safara.usuarios m on m.id=c.usuario_id
+               where lower(btrim(u.nombre))=lower(btrim(%s)) and u.activo
+                 and u.rol='admin'""",
+            (actor,),
+        )
+        return cursor.fetchone()
+
+    def permisos_administracion(self, actor: str) -> dict[str, Any]:
+        def callback(cursor):
+            permisos = self._administrador_activo(cursor, actor)
+            if not permisos:
+                return {}
+            return {"administrador": True, "maestro": permisos["id"] == permisos["maestro_id"],
+                    "maestro_nombre": permisos["maestro_nombre"]}
+        return self._run(callback)
+
     def actualizar_rol_usuario(self, objetivo: str, nuevo_rol: str, actor: str) -> bool:
         """Concede o retira administración con controles dentro de la transacción."""
         if nuevo_rol not in {"admin", "usuario"}:
@@ -282,12 +304,8 @@ class SupabaseSafaraStorage:
 
         def callback(cursor):
             cursor.execute("select pg_advisory_xact_lock(hashtext('safara-role-management'))")
-            cursor.execute(
-                "select id, rol from safara.usuarios where lower(btrim(nombre))=lower(btrim(%s)) and activo",
-                (actor,),
-            )
-            actor_record = cursor.fetchone()
-            if not actor_record or actor_record["rol"] != "admin":
+            actor_record = self._administrador_activo(cursor, actor)
+            if not actor_record or not actor_record["maestro_id"]:
                 raise SupabaseStorageOperationError("Solo una persona administradora puede gestionar permisos.")
 
             cursor.execute(
@@ -299,6 +317,8 @@ class SupabaseSafaraStorage:
                 raise SupabaseStorageOperationError("La persona seleccionada ya no está disponible.")
             if target["id"] == actor_record["id"]:
                 raise SupabaseStorageOperationError("No puedes modificar tu propio permiso de administración.")
+            if target["id"] == actor_record["maestro_id"]:
+                raise SupabaseStorageOperationError("La cuenta maestra está protegida.")
             if target["rol"] == nuevo_rol:
                 return False
 
@@ -308,6 +328,8 @@ class SupabaseSafaraStorage:
                     raise SupabaseStorageOperationError("No se puede retirar a la última persona administradora.")
 
             cursor.execute("update safara.usuarios set rol=%s where id=%s", (nuevo_rol, target["id"]))
+            if nuevo_rol == "usuario":
+                cursor.execute("delete from safara.sesiones_navegador where usuario_id=%s", (target["id"],))
             evento = "permiso_admin_concedido" if nuevo_rol == "admin" else "permiso_admin_retirado"
             cursor.execute(
                 "insert into safara.auditoria (evento, usuario_id, detalle) values (%s, %s, %s)",
@@ -442,8 +464,8 @@ class SupabaseSafaraStorage:
             "Votos": """select v.encuesta_id, v.ciclo_id, u.nombre as usuario_id,
                 v.respuesta, v.actualizado_en from safara.votos v
                 join safara.usuarios u on u.id=v.usuario_id""",
-            "Actuaciones": """select id, titulo, fecha, hora, lugar, estado,
-                id + 2 as sheet_col from safara.actuaciones order by fecha, id""",
+            "Actuaciones": """select id, titulo, fecha, hora, lugar, estado, enlace_maps,
+                actualizado_en, cambios_aviso, id + 2 as sheet_col from safara.actuaciones order by fecha, id""",
             "Gastos": """select g.id as \"ID\", g.referencia_anual as \"Referencia\", g.fecha as \"Fecha\", u.nombre as \"Usuario\",
                 g.concepto as \"Concepto\", g.importe as \"Importe\", g.fichero as \"Fichero\",
                 g.estado_reembolso as \"Reembolsado\", coalesce(g.enlace_ticket, '') as \"Enlace Ticket\",
@@ -942,27 +964,87 @@ class SupabaseSafaraStorage:
         return self._run(callback)
 
     def crear_actuacion(self, data: dict[str, Any], usuario: str) -> dict[str, Any]:
+        enlace = validar_enlace_maps(data.get("enlace_maps"))
+        if enlace is None:
+            raise SupabaseStorageOperationError("El enlace de Google Maps no es válido.")
+
         def callback(cursor):
+            cursor.execute("select pg_advisory_xact_lock(hashtext('safara-role-management'))")
+            actor = self._administrador_activo(cursor, usuario)
+            if not actor:
+                raise SupabaseStorageOperationError("La publicación requiere Administración.")
             cursor.execute(
-                """insert into safara.actuaciones (titulo, fecha, hora, lugar, estado, creado_por)
-                   values (%s,%s,%s,%s,%s,%s) returning id""",
+                """insert into safara.actuaciones (titulo, fecha, hora, lugar, estado, creado_por, enlace_maps)
+                   values (%s,%s,%s,%s,%s,%s,%s) returning id, actualizado_en""",
                 (data["titulo"], self._as_date(data["fecha"]), data["hora"], data["lugar"],
-                 data["estado"], self._user_id(cursor, usuario)),
+                 data["estado"], actor["id"], enlace),
             )
             record = dict(data)
-            record["id"] = int(cursor.fetchone()["id"])
+            row = cursor.fetchone()
+            record["id"] = int(row["id"])
+            record["actualizado_en"] = row["actualizado_en"].isoformat()
             record["sheet_col"] = record["id"] + 2
             return record
         return self._run(callback)
 
-    def cambiar_estado_actuacion(self, actuacion_id: int, estado: str) -> bool:
+    def editar_actuacion(self, actuacion_id: int, data: dict[str, Any], actor: str) -> str:
+        lugar = str(data["lugar"]).strip()
+        enlace = validar_enlace_maps(data.get("enlace_maps"))
+        try:
+            hora = dt.datetime.strptime(data["hora"], "%H:%Mh").strftime("%H:%Mh")
+        except (TypeError, ValueError):
+            return "invalida"
+        if not lugar or len(lugar) > 200 or enlace is None:
+            return "invalida"
+
         def callback(cursor):
+            cursor.execute("select pg_advisory_xact_lock(hashtext('safara-role-management'))")
+            permisos = self._administrador_activo(cursor, actor)
+            if not permisos:
+                return "denegada"
+            cursor.execute(
+                """select hora, lugar, enlace_maps, estado, actualizado_en
+                   from safara.actuaciones where id=%s for update""", (actuacion_id,),
+            )
+            anterior = cursor.fetchone()
+            if not anterior or anterior["estado"] == "ANULADA":
+                return "no_disponible"
+            if anterior["actualizado_en"].isoformat() != data["actualizado_en"]:
+                return "desactualizada"
+            cambios = [
+                etiqueta for campo, valor, etiqueta in (
+                    ("hora", hora, "Hora"), ("lugar", lugar, "Lugar"), ("enlace_maps", enlace, "Mapa"),
+                ) if str(anterior[campo] or "") != valor
+            ]
+            if not cambios:
+                return "sin_cambios"
+            aviso = ", ".join(cambios)
+            cursor.execute(
+                """update safara.actuaciones set hora=%s, lugar=%s, enlace_maps=%s, cambios_aviso=%s
+                   where id=%s""", (hora, lugar, enlace, aviso, actuacion_id),
+            )
+            cursor.execute(
+                "insert into safara.auditoria (evento, usuario_id, detalle) values (%s,%s,%s)",
+                ("actuacion_editada", permisos["id"], f"Actuación {actuacion_id}: {aviso}"),
+            )
+            return "editada"
+
+        return str(self._run(callback))
+
+    def cambiar_estado_actuacion(self, actuacion_id: int, estado: str, *, actor: str = "") -> bool:
+        def callback(cursor):
+            cursor.execute("select pg_advisory_xact_lock(hashtext('safara-role-management'))")
+            if not self._administrador_activo(cursor, actor):
+                raise SupabaseStorageOperationError("La gestión de actuaciones requiere Administración.")
             cursor.execute("update safara.actuaciones set estado=%s where id=%s", (estado, actuacion_id))
             return cursor.rowcount == 1
         return bool(self._run(callback))
 
-    def eliminar_actuacion(self, actuacion_id: int) -> bool:
+    def eliminar_actuacion(self, actuacion_id: int, *, actor: str = "") -> bool:
         def callback(cursor):
+            cursor.execute("select pg_advisory_xact_lock(hashtext('safara-role-management'))")
+            if not self._administrador_activo(cursor, actor):
+                raise SupabaseStorageOperationError("La gestión de actuaciones requiere Administración.")
             cursor.execute("delete from safara.actuaciones where id=%s", (actuacion_id,))
             return cursor.rowcount == 1
         return bool(self._run(callback))
@@ -1258,10 +1340,27 @@ class SupabaseSafaraStorage:
             return cursor.rowcount == 1
         return bool(self._run(callback))
 
-    def desactivar_usuario(self, nombre: str) -> bool:
+    def desactivar_usuario(self, nombre: str, *, actor: str = "") -> bool:
         def callback(cursor):
-            cursor.execute("update safara.usuarios set activo=false where lower(btrim(nombre))=lower(btrim(%s))", (nombre,))
-            return cursor.rowcount == 1
+            cursor.execute("select pg_advisory_xact_lock(hashtext('safara-role-management'))")
+            permisos = self._administrador_activo(cursor, actor)
+            if not permisos or permisos["id"] != permisos["maestro_id"]:
+                raise SupabaseStorageOperationError("Solo la cuenta maestra puede desactivar cuentas.")
+            cursor.execute(
+                """update safara.usuarios set activo=false
+                   where lower(btrim(nombre))=lower(btrim(%s)) and activo and id <> %s returning id""",
+                (nombre, permisos["id"]),
+            )
+            objetivo = cursor.fetchone()
+            if not objetivo:
+                return False
+            cursor.execute("delete from safara.sesiones_navegador where usuario_id=%s", (objetivo["id"],))
+            cursor.execute(
+                "insert into safara.auditoria (evento, usuario_id, detalle) values (%s,%s,%s)",
+                ("usuario_desactivado", objetivo["id"], f"Gestionado por: {actor}"),
+            )
+            return True
+
         return bool(self._run(callback))
 
     def iniciar_mantenimiento_google(self) -> dict[str, Any] | None:

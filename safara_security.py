@@ -10,6 +10,7 @@ import hmac
 import re
 import secrets
 import unicodedata
+from urllib.parse import urlsplit
 
 
 PBKDF2_ITERATIONS = 390_000
@@ -139,3 +140,27 @@ def validate_receipt_upload(filename, size_bytes, content):
   ):
     return None, "El contenido del justificante no coincide con su formato."
   return extension, None
+
+
+def validar_enlace_maps(value):
+  """Acepta enlaces HTTPS directos de Maps y su acortador oficial."""
+  enlace = str(value or "").strip()
+  if not enlace:
+    return ""
+  if len(enlace) > 2048 or any(c.isspace() or ord(c) < 32 or c == "\\" for c in enlace):
+    return None
+  try:
+    url = urlsplit(enlace)
+  except ValueError:
+    return None
+  if url.scheme != "https":
+    return None
+  host = url.netloc.lower()
+  if host == "maps.app.goo.gl" and url.path.strip("/"):
+    return enlace
+  if host == "maps.google.com" and (url.path not in ("", "/") or url.query):
+    return enlace
+  if host in {"google.com", "www.google.com", "google.es", "www.google.es", "goo.gl"}:
+    if url.path == "/maps" or url.path.startswith("/maps/"):
+      return enlace
+  return None

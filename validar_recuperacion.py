@@ -132,6 +132,19 @@ def comprobar_correo(config, email):
 
 
 st.set_page_config(page_title="Safara · Validación de recuperación")
+if st.query_params.get("vista_perfil") == "1":
+    from safara_perfil_visual import abrir_perfil, presentar_datos
+    st.title("SAFARA · Vista de prueba")
+    if abrir_perfil(st):
+        with st.container(key="perfil_personal"):
+            st.markdown("### Mi perfil")
+            presentar_datos(st, "Persona Ficticia de Safara", {
+                "email": "persona-de-prueba-con-correo-largo@example.invalid",
+                "tel": "+34 600 000 000", "fnac": "01/01/1990", "instrumento": "Repenike",
+            })
+            st.markdown("#### Seguridad y privacidad")
+            st.caption("Tu contraseña es personal, privada e intransferible.")
+    st.stop()
 st.title("SAFARA · Prueba de recuperación")
 st.caption("Esta página usa exclusivamente una cuenta ficticia y la base de pruebas.")
 try:

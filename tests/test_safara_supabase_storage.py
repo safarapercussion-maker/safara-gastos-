@@ -1,5 +1,7 @@
 import unittest
 
+from safara_recuperacion import consumir_enlace
+
 from safara_supabase_storage import (
     SupabaseSafaraStorage,
     SupabaseStorageConfig,
@@ -54,6 +56,66 @@ class RoleManagementTests(unittest.TestCase):
             storage_with(cursor).actualizar_rol_usuario(
                 "Otro Admin", "usuario", "Administración Prueba"
             )
+
+
+class PersonalSecurityTests(unittest.TestCase):
+    def test_consumed_link_cannot_change_password(self):
+        cursor = FakeCursor([{"id": 42, "nombre": "Persona Prueba"}, None])
+        def calcular_huellas():
+            self.fail("Un enlace ya consumido no debe procesar ninguna contraseña.")
+        result = consumir_enlace(
+            storage_with(cursor), "huella-sesion", "recuperar", calcular_huellas,
+        )
+        self.assertIsNone(result)
+        self.assertEqual(len(cursor.calls), 2)
+
+    def test_recovery_consumes_link_before_updating_and_revoking(self):
+        cursor = FakeCursor([
+            {"id": 42, "nombre": "Persona Prueba"}, {"email": "persona@example.org"},
+        ])
+        result = consumir_enlace(
+            storage_with(cursor), "huella-sesion", "recuperar", lambda: ("nueva-sal", "nueva-huella"),
+        )
+        self.assertEqual(result["nombre"], "Persona Prueba")
+        self.assertIn("clock_timestamp()", cursor.calls[1][0])
+        self.assertIn("delete from safara.enlaces_seguridad", cursor.calls[1][0])
+        self.assertEqual(cursor.calls[2][1], ("nueva-sal", "nueva-huella", 42))
+        self.assertIn("delete from safara.sesiones_navegador", cursor.calls[3][0])
+
+    def test_password_change_updates_hash_and_revokes_all_sessions(self):
+        cursor = FakeCursor([
+            {"id": 42, "email": "persona@example.org", "password_hash": "anterior"},
+            {"valid": True},
+        ])
+        result = storage_with(cursor).actualizar_seguridad_personal(
+            "Persona Prueba", "huella-sesion", "anterior", ("nueva-sal", "nueva-huella"),
+        )
+        self.assertEqual(result, {"email": "persona@example.org"})
+        self.assertIn("for update", cursor.calls[0][0])
+        self.assertEqual(cursor.calls[2][1], ("nueva-sal", "nueva-huella", 42))
+        self.assertIn("delete from safara.enlaces_seguridad", cursor.calls[3][0])
+        self.assertIn("delete from safara.sesiones_navegador", cursor.calls[4][0])
+        self.assertEqual(cursor.calls[4][1], (42,))
+
+    def test_expired_or_revoked_session_cannot_change_password(self):
+        cursor = FakeCursor([{"id": 42, "password_hash": "anterior"}, None])
+        result = storage_with(cursor).actualizar_seguridad_personal(
+            "Persona Prueba", "huella-sesion", "anterior", ("nueva-sal", "nueva-huella"),
+        )
+        self.assertIsNone(result)
+        self.assertEqual(len(cursor.calls), 2)
+
+    def test_close_all_sessions_leaves_password_unchanged(self):
+        cursor = FakeCursor([
+            {"id": 42, "email": "persona@example.org", "password_hash": "anterior"},
+            {"valid": True},
+        ])
+        result = storage_with(cursor).actualizar_seguridad_personal(
+            "Persona Prueba", "huella-sesion", "anterior",
+        )
+        self.assertIsNotNone(result)
+        self.assertEqual(len(cursor.calls), 3)
+        self.assertIn("delete from safara.sesiones_navegador", cursor.calls[2][0])
 
 
 class ConfigurationCompatibilityTests(unittest.TestCase):

@@ -58,10 +58,10 @@ def preparar_enlace(database, email, *, nombre=None, sesion=None):
     return (email, finalidad, token) if database._run(callback) else None
 
 
-def enviar_enlace(config, entrega):
+def enviar_enlace(config, entrega, *, url_base=URL_OFICIAL):
     email, finalidad, token = entrega
     asunto = "Verifica tu correo de SAFARA" if finalidad == "verificar" else "Recupera tu acceso a SAFARA"
-    url = URL_OFICIAL + "?" + urlencode({f"safara_{finalidad}_seguridad": token})
+    url = url_base + "?" + urlencode({f"safara_{finalidad}_seguridad": token})
     mensaje = EmailMessage()
     mensaje["From"] = config.remitente
     mensaje["To"] = email

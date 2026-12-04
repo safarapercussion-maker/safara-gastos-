@@ -4,6 +4,7 @@ import secrets
 from urllib.parse import quote, unquote, urlsplit
 
 import streamlit as st
+import psycopg
 
 from safara_correo_gastos import CorreoGastosConfig, enviar_aviso_cambio_clave
 from safara_production import PROYECTO_PRUEBAS
@@ -67,6 +68,20 @@ def configuracion_pruebas():
     })
 
 
+def diagnosticar_base(config):
+    try:
+        with psycopg.connect(config.database_url, sslmode="require", connect_timeout=5) as conexion:
+            conexion.execute("select 1")
+    except psycopg.OperationalError as error:
+        detalle = str(error).lower()
+        if "password authentication failed" in detalle or error.sqlstate == "28P01":
+            return "Supabase rechazó la contraseña de la base de pruebas."
+        if "tenant or user not found" in detalle:
+            return "La dirección Session pooler no corresponde al proyecto de pruebas."
+        return "Streamlit no pudo conectar con Supabase de pruebas."
+    return "La conexión a Supabase funciona, pero no se pudo guardar la cuenta ficticia."
+
+
 st.set_page_config(page_title="Safara · Validación de recuperación")
 st.title("SAFARA · Prueba de recuperación")
 st.caption("Esta página usa exclusivamente una cuenta ficticia y la base de pruebas.")
@@ -126,7 +141,7 @@ if enviar:
         cuenta_lista = crear_cuenta_ficticia(database, email)
         entrega = preparar_enlace(database, email) if cuenta_lista else None
     except SupabaseStorageOperationError:
-        st.error("No se pudo preparar la cuenta ficticia en la base de pruebas.")
+        st.error(diagnosticar_base(config))
         st.stop()
     if entrega and enviar_enlace(correo, entrega, url_base=URL_PRUEBA):
         st.success("Gmail aceptó el mensaje. Revisa la bandeja de entrada o Spam.")

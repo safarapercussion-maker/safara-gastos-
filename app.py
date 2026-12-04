@@ -2617,20 +2617,20 @@ def cerrar_sesion_navegador():
   st.session_state["_accion_sesion_navegador"] = "clear"
   st.session_state["_token_sesion_pendiente"] = ""
   st.session_state.pop("ultima_renovacion_sesion", None)
-  for clave in ("gastos", "saldo_caja", "_finanzas_cargadas", "paquete_financiero"):
+  for clave in ("gastos", "saldo_caja", "_finanzas_cargadas", "paquete_financiero", "_perfil_abierto"):
     st.session_state.pop(clave, None)
   st.session_state.usuario_autenticado = None
 
 
 def mostrar_perfil_personal(nombre):
-  with st.expander("Mi perfil"):
+  from safara_perfil_visual import abrir_perfil, presentar_datos
+  if not abrir_perfil(st):
+    return
+  with st.container(key="perfil_personal"):
     datos = cargar_usuarios_seguro().get(nombre, {})
-    st.text(f"Nombre y apellidos: {nombre}")
-    for etiqueta, clave in (
-        ("Correo electrónico", "email"), ("Teléfono", "tel"),
-        ("Fecha de nacimiento", "fnac"), ("Instrumento", "instrumento"),
-    ):
-      st.text(f"{etiqueta}: {datos.get(clave) or '—'}")
+    st.markdown("### Mi perfil")
+    presentar_datos(st, nombre, datos)
+    # Las operaciones de seguridad mantienen los formularios existentes.
     st.markdown("#### Seguridad y privacidad")
     st.caption(
         "Tu contraseña es personal, privada e intransferible. "

@@ -1,7 +1,7 @@
 """Prueba de entrega y restablecimiento con una única cuenta ficticia."""
 
 import secrets
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 import streamlit as st
 
@@ -10,7 +10,10 @@ from safara_production import PROYECTO_PRUEBAS
 from safara_recuperacion import consumir_enlace, enviar_enlace, preparar_enlace
 from safara_security import hash_password, validate_email, validate_password
 from safara_session_persistence import session_token_hash
-from safara_supabase_storage import SupabaseSafaraStorage, SupabaseStorageConfig, SupabaseStorageOperationError
+from safara_supabase_storage import (
+    SupabaseSafaraStorage, SupabaseStorageConfig, SupabaseStorageConfigurationError,
+    SupabaseStorageOperationError,
+)
 
 
 URL_PRUEBA = "https://safara-recuperacion-validacion.streamlit.app/"
@@ -49,14 +52,26 @@ def crear_cuenta_ficticia(database, email):
 
 @st.cache_resource
 def obtener_base():
-    return SupabaseSafaraStorage(SupabaseStorageConfig.from_secrets(st.secrets))
+    return SupabaseSafaraStorage(configuracion_pruebas())
+
+
+def configuracion_pruebas():
+    plantilla = str(st.secrets.get("safara_test_database_template", "")).strip()
+    clave = str(st.secrets.get("safara_test_database_password", ""))
+    marcador = "[YOUR-DATABASE-PASSWORD]"
+    if not clave or plantilla.count(marcador) != 1:
+        raise ValueError("Falta la conexión de pruebas.")
+    return SupabaseStorageConfig.from_secrets({
+        "database_url": plantilla.replace(marcador, quote(clave, safe="")),
+        "enable_supabase_storage": True,
+    })
 
 
 st.set_page_config(page_title="Safara · Validación de recuperación")
 st.title("SAFARA · Prueba de recuperación")
 st.caption("Esta página usa exclusivamente una cuenta ficticia y la base de pruebas.")
 try:
-    config = SupabaseStorageConfig.from_secrets(st.secrets)
+    config = configuracion_pruebas()
     url = urlsplit(config.database_url)
     correo = CorreoGastosConfig.from_secrets(st.secrets)
     email = str(st.secrets.get("safara_test_email", "")).strip().lower()
@@ -65,7 +80,7 @@ try:
         and (url.hostname or "").endswith(".pooler.supabase.com")
         and unquote(url.username or "") == f"postgres.{PROYECTO_PRUEBAS}"
     )
-except (FileNotFoundError, RuntimeError, ValueError):
+except (FileNotFoundError, SupabaseStorageConfigurationError, ValueError):
     st.info("Falta configurar la base y el envío de correo de pruebas.")
     st.stop()
 if not base_correcta or not correo or not validate_email(email):

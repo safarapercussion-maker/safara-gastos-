@@ -296,6 +296,49 @@ class SupabaseSafaraStorage:
 
         self._run(callback)
 
+    def sesion_navegador_activa(self, token_hash: str, nombre: str) -> bool:
+        def callback(cursor):
+            cursor.execute(
+                """select 1 from safara.sesiones_navegador s
+                   join safara.usuarios u on u.id = s.usuario_id
+                   where s.token_hash = %s and u.nombre = %s and u.activo
+                     and s.caduca_en > now() and s.password_hash_al_crear = u.password_hash""",
+                (token_hash, nombre),
+            )
+            return cursor.fetchone() is not None
+        return self._run(callback)
+
+    def actualizar_seguridad_personal(self, nombre, token_hash, hash_anterior, nuevas_huellas=None):
+        """Cambia la credencial y revoca sesiones dentro de la misma transacción."""
+        def callback(cursor):
+            cursor.execute(
+                """select id, password_hash, email from safara.usuarios
+                   where nombre = %s and activo for update""", (nombre,),
+            )
+            usuario = cursor.fetchone()
+            if not usuario or usuario["password_hash"] != hash_anterior:
+                return None
+            cursor.execute(
+                """select 1 from safara.sesiones_navegador
+                   where usuario_id = %s and token_hash = %s
+                     and password_hash_al_crear = %s and caduca_en > now()""",
+                (usuario["id"], token_hash, hash_anterior),
+            )
+            if cursor.fetchone() is None:
+                return None
+            if nuevas_huellas is not None:
+                cursor.execute(
+                    "update safara.usuarios set password_salt = %s, password_hash = %s where id = %s",
+                    (*nuevas_huellas, usuario["id"]),
+                )
+                cursor.execute(
+                    "delete from safara.enlaces_seguridad where usuario_id = %s and finalidad = 'recuperar'",
+                    (usuario["id"],),
+                )
+            cursor.execute("delete from safara.sesiones_navegador where usuario_id = %s", (usuario["id"],))
+            return {"email": usuario["email"]}
+        return self._run(callback)
+
     @staticmethod
     def _administrador_activo(cursor, actor: str):
         cursor.execute(

@@ -61,7 +61,8 @@ from safara_supabase_storage import (
     is_enabled as supabase_storage_enabled,
 )
 from safara_maintenance import crear_paquete_financiero_descargable, run_google_maintenance
-from safara_correo_gastos import CorreoGastosConfig, enviar_aviso_gasto
+from safara_correo_gastos import CorreoGastosConfig, enviar_aviso_cambio_clave, enviar_aviso_gasto
+from safara_recuperacion import consumir_enlace, enviar_enlace, preparar_enlace
 from safara_altas import (
     activar_alta, aprobar_alta, cancelar_envio, correo_de_alta_valido, enviar_enlace_alta,
     reservar_acceso, solicitar_alta, solicitud_para_activar, solicitudes_pendientes, verificar_correo,
@@ -2621,6 +2622,82 @@ def cerrar_sesion_navegador():
   st.session_state.usuario_autenticado = None
 
 
+def mostrar_perfil_personal(nombre):
+  with st.expander("Mi perfil"):
+    datos = cargar_usuarios_seguro().get(nombre, {})
+    st.text(f"Nombre y apellidos: {nombre}")
+    for etiqueta, clave in (
+        ("Correo electrónico", "email"), ("Teléfono", "tel"),
+        ("Fecha de nacimiento", "fnac"), ("Instrumento", "instrumento"),
+    ):
+      st.text(f"{etiqueta}: {datos.get(clave) or '—'}")
+    st.markdown("#### Seguridad y privacidad")
+    st.caption(
+        "Tu contraseña es personal, privada e intransferible. "
+        "Ningún administrador puede consultar tu contraseña original."
+    )
+    storage = almacenamiento_sesiones_navegador()
+    token = session_token_hash(st.session_state.get("token_sesion_servidor", ""))
+    if storage is None or not token or not datos.get("password_hash"):
+      st.info("Vuelve a iniciar sesión para gestionar la seguridad de tu cuenta.")
+      return
+    if st.button("Verificar mi correo para recuperar el acceso"):
+      config = CorreoGastosConfig.from_secrets(st.secrets)
+      try:
+        entrega = preparar_enlace(storage, datos.get("email"), nombre=nombre, sesion=token) if config else None
+      except SupabaseStorageOperationError:
+        entrega = None
+      if entrega and enviar_enlace(config, entrega):
+        st.success("Revisa tu correo y abre el enlace en los próximos 15 minutos.")
+      else:
+        st.warning("No se pudo enviar el enlace. Comprueba el correo de tu perfil o inténtalo más tarde.")
+    with st.form("perfil_cambio_clave", clear_on_submit=True):
+      actual = st.text_input("Contraseña actual", type="password", max_chars=128, autocomplete="current-password")
+      nueva = st.text_input("Nueva contraseña", type="password", max_chars=128, autocomplete="new-password")
+      repetir = st.text_input("Confirmar nueva contraseña", type="password", max_chars=128, autocomplete="new-password")
+      cambiar = st.form_submit_button("GUARDAR NUEVA CONTRASEÑA")
+    confirmado = st.checkbox("Confirmo que quiero cerrar todas mis sesiones")
+    cerrar_todas = st.button("CERRAR TODAS LAS SESIONES", disabled=not confirmado)
+    if not (cambiar or cerrar_todas):
+      return
+    try:
+      huellas = None
+      if cambiar:
+        problema = validate_password(nueva)
+        if problema or nueva != repetir or nueva == actual:
+          st.error(problema or "Comprueba la confirmación y elige una contraseña distinta de la actual.")
+          return
+        if not reservar_acceso(storage, nombre):
+          st.warning("Demasiados intentos. Espera unos minutos antes de volver a intentarlo.")
+          return
+        if not verify_password(actual, datos["password_salt"], datos["password_hash"]):
+          st.error("La contraseña actual no es correcta.")
+          return
+        huellas = hash_password(nueva)
+      resultado = storage.actualizar_seguridad_personal(nombre, token, datos["password_hash"], huellas)
+    except SupabaseStorageOperationError:
+      st.error("No se pudo completar la operación. Vuelve a intentarlo.")
+      return
+    if resultado is None:
+      st.warning("La sesión o la cuenta ha cambiado. Vuelve a iniciar sesión.")
+      return
+    invalidar_usuarios_compartidos()
+    st.session_state.pop("usuarios_registrados", None)
+    cerrar_sesion_navegador()
+    if cambiar:
+      registrar_auditoria("cambio_contrasena", nombre)
+      config = CorreoGastosConfig.from_secrets(st.secrets)
+      enviado = enviar_aviso_cambio_clave(config, resultado["email"])
+      st.session_state["_aviso_seguridad_personal"] = (
+          "Contraseña actualizada. Ya puedes entrar con la nueva contraseña."
+          if enviado else "Contraseña actualizada. El servidor de correo no confirmó el envío del aviso."
+      )
+    else:
+      registrar_auditoria("cierre_todas_sesiones", nombre)
+      st.session_state["_aviso_seguridad_personal"] = "Se han cerrado todas tus sesiones."
+    st.rerun()
+
+
 if "usuarios_registrados" not in st.session_state:
   st.session_state.usuarios_registrados = cargar_usuarios_seguro()
 
@@ -2673,33 +2750,13 @@ if (
     st.session_state.ultimo_acceso = datetime.datetime.now()
     st.session_state.token_sesion_servidor = token_sesion_navegador
     st.session_state.ultima_renovacion_sesion = datetime.datetime.now()
+    if "state" in st.query_params and es_administrador(nombre_recuperado):
+      st.session_state["_destino_recordatorio_safara"] = "Administración"
     st.rerun()
   elif not nombre_recuperado and not error_recuperacion:
     st.session_state["_token_sesion_rechazado"] = token_sesion_navegador
     st.session_state["_accion_sesion_navegador"] = "clear"
     st.rerun()
-
-# El retorno de Google abre una pestaña independiente. Recuperamos la sesión
-# únicamente si vuelve un código de OAuth con un estado cifrado y firmado que
-# esta misma aplicación emitió hace menos de quince minutos.
-if not st.session_state.usuario_autenticado:
-  codigo_oauth_retorno = str(st.query_params.get("code", "")).strip()
-  estado_oauth_retorno = str(st.query_params.get("state", "")).strip()
-  if codigo_oauth_retorno and estado_oauth_retorno:
-    try:
-      config_retorno = GoogleDriveOAuthConfig.from_secrets(st.secrets)
-      usuario_retorno = returning_user_from_state(
-          config_retorno, estado_oauth_retorno
-      )
-    except GoogleDriveOAuthConfigurationError:
-      usuario_retorno = None
-    if usuario_retorno and es_administrador(usuario_retorno):
-      st.session_state.usuario_autenticado = usuario_retorno
-      st.session_state.ultimo_acceso = datetime.datetime.now()
-      st.session_state.pop("mantenimiento_google_comprobado", None)
-      # El primer pase se inició antes de recuperar la sesión: se reinicia para
-      # cargar los datos de trabajo en el orden normal y sin destellos ni fallos.
-      st.rerun()
 
 if st.session_state.usuario_autenticado:
   ahora = datetime.datetime.now()
@@ -2730,11 +2787,24 @@ if st.session_state.usuario_autenticado:
         cerrar_sesion_navegador()
         st.rerun()
       st.session_state.ultima_renovacion_sesion = ahora
-    elif not token_servidor and not st.session_state.get("_alta_sesion_intentada"):
-      # También adopta las sesiones que ya estaban abiertas al desplegar.
-      st.session_state["_alta_sesion_intentada"] = True
-      if activar_sesion_navegador(st.session_state.usuario_autenticado):
+    elif token_servidor:
+      storage_sesion = almacenamiento_sesiones_navegador()
+      try:
+        if storage_sesion is None:
+          raise SupabaseStorageOperationError("No se pudo verificar la sesión.")
+        vigente = storage_sesion.sesion_navegador_activa(
+            session_token_hash(token_servidor), st.session_state.usuario_autenticado
+        )
+      except SupabaseStorageOperationError:
+        st.warning("No se pudo verificar tu sesión. Vuelve a intentarlo.")
+        st.button("Reintentar verificación", key="reintentar_verificacion_sesion")
+        st.stop()
+      if not vigente:
+        cerrar_sesion_navegador()
         st.rerun()
+    elif supabase_storage_enabled(st.secrets):
+      cerrar_sesion_navegador()
+      st.rerun()
 
 # ==============================================================================
 # --- PANTALLA DE ACCESO Y REGISTRO --------------------------------------------
@@ -2893,6 +2963,68 @@ def mostrar_bandeja_altas(actor):
 
 
 
+def mostrar_enlace_seguridad():
+  for finalidad in ("verificar", "recuperar"):
+    parametro = f"safara_{finalidad}_seguridad"
+    if parametro in st.query_params:
+      huella = session_token_hash(st.query_params.pop(parametro))
+      st.session_state["_enlace_seguridad"] = (finalidad, huella)
+      break
+  enlace = st.session_state.get("_enlace_seguridad")
+  if enlace is None:
+    if aviso := st.session_state.pop("_resultado_enlace_seguridad", ""):
+      st.info(aviso)
+    return
+  finalidad, huella = enlace
+  storage = almacenamiento_sesiones_navegador()
+  st.subheader("Nueva contraseña" if finalidad == "recuperar" else "Verificar mi correo")
+  if st.button("Volver a SAFARA"):
+    st.session_state.pop("_enlace_seguridad", None)
+    st.rerun()
+  if storage is None or not huella:
+    st.warning("El enlace no está disponible.")
+    st.stop()
+  calcular_huellas = None
+  if finalidad == "recuperar":
+    with st.form("recuperar_clave", clear_on_submit=True):
+      nueva = st.text_input("Nueva contraseña", type="password", max_chars=128, autocomplete="new-password")
+      repetir = st.text_input("Confirmar nueva contraseña", type="password", max_chars=128, autocomplete="new-password")
+      guardar = st.form_submit_button("GUARDAR NUEVA CONTRASEÑA")
+    if not guardar:
+      st.stop()
+    problema = validate_password(nueva)
+    if problema or nueva != repetir:
+      st.error(problema or "Las contraseñas no coinciden.")
+      st.stop()
+    calcular_huellas = lambda: hash_password(nueva)
+  elif not st.button("CONFIRMAR MI CORREO"):
+    st.stop()
+  try:
+    resultado = consumir_enlace(storage, huella, finalidad, calcular_huellas)
+  except SupabaseStorageOperationError:
+    st.warning("No se pudo completar la operación. Inténtalo más tarde.")
+    st.stop()
+  st.session_state.pop("_enlace_seguridad", None)
+  if resultado is None:
+    mensaje = "Este enlace ha caducado o ya se ha utilizado. Solicita uno nuevo."
+  elif finalidad == "verificar":
+    registrar_auditoria("correo_seguridad_verificado", resultado["nombre"])
+    mensaje = "Correo verificado. Ya puedes usarlo para recuperar el acceso."
+  else:
+    invalidar_usuarios_compartidos()
+    st.session_state.pop("usuarios_registrados", None)
+    cerrar_sesion_navegador()
+    registrar_auditoria("recuperacion_contrasena", resultado["nombre"])
+    enviado = enviar_aviso_cambio_clave(CorreoGastosConfig.from_secrets(st.secrets), resultado["email"])
+    mensaje = "Contraseña actualizada. Ya puedes entrar con la nueva contraseña."
+    if not enviado:
+      mensaje += " El servidor de correo no confirmó el envío del aviso."
+  st.session_state["_resultado_enlace_seguridad"] = mensaje
+  st.rerun()
+
+
+mostrar_enlace_seguridad()
+
 # ==============================================================================
 if not st.session_state.usuario_autenticado:
 
@@ -2922,6 +3054,9 @@ if not st.session_state.usuario_autenticado:
       unsafe_allow_html=True,
   )
 
+  aviso_seguridad = st.session_state.pop("_aviso_seguridad_personal", None)
+  if aviso_seguridad:
+    st.info(aviso_seguridad)
   tab_login, tab_registro = st.tabs(["ACCESO SAFARERS", "UNIRSE AL GRUPO"])
 
   with tab_login:
@@ -2998,7 +3133,6 @@ if not st.session_state.usuario_autenticado:
           st.session_state.pop("mantenimiento_google_comprobado", None)
           st.session_state.fallos_acceso = 0
           st.session_state.bloqueado_hasta = None
-          st.session_state["_alta_sesion_intentada"] = True
           registrar_auditoria_en_segundo_plano("inicio_sesion", nombre_login)
           st.success(f"¡Bienvenido de nuevo, {nombre_login}!")
           st.rerun()
@@ -3022,13 +3156,20 @@ if not st.session_state.usuario_autenticado:
         st.rerun()
 
     if st.session_state.mostrar_recuperacion:
-      st.markdown(
-          "<p style='color:#E74C3C; font-size:0.8rem; font-weight:700;"
-          " margin-top:10px; text-align:center;'>Por seguridad, la"
-          " contraseña no se envía ni se muestra. Contacta con una persona"
-          " administradora para restablecerla.</p>",
-          unsafe_allow_html=True,
-      )
+      with st.form("solicitar_recuperacion", clear_on_submit=True):
+        correo = st.text_input("Correo electrónico registrado", max_chars=254, autocomplete="email")
+        solicitar = st.form_submit_button("ENVIAR ENLACE DE RECUPERACIÓN")
+      if solicitar:
+        storage = almacenamiento_sesiones_navegador()
+        config = CorreoGastosConfig.from_secrets(st.secrets)
+        if storage and config:
+          try:
+            entrega = preparar_enlace(storage, correo)
+          except SupabaseStorageOperationError:
+            entrega = None
+          if entrega:
+            obtener_ejecutor_correo_gastos().submit(enviar_enlace, config, entrega)
+        st.info("Si el correo está registrado y verificado, recibirás un enlace de recuperación.")
       if st.button("Cerrar"):
         st.session_state.mostrar_recuperacion = False
         st.rerun()
@@ -3456,6 +3597,7 @@ with st.container(key="cabecera_safara"):
       st.session_state.mostrar_recuperacion = False
       st.rerun()
 
+mostrar_perfil_personal(usuario_actual)
 mostrar_recordatorio_superior()
 
 st.markdown(
@@ -4511,6 +4653,9 @@ if seccion_activa == "Administración":
           if codigo_google or estado_oauth_google:
             if not (codigo_google and estado_oauth_google):
               st.error("Google no ha devuelto una autorización completa. Iníciala de nuevo.")
+            elif returning_user_from_state(configuracion_drive_oauth, estado_oauth_google) != usuario_actual:
+              st.error("La autorización de Google no corresponde a tu sesión. Iníciala de nuevo.")
+              st.query_params.clear()
             else:
               try:
                 permiso_cifrado = exchange_code_for_encrypted_token(
@@ -4577,7 +4722,7 @@ if seccion_activa == "Administración":
                 configuracion_drive_oauth, usuario_actual
             )
             st.markdown(
-                f'<a href="{escapar_html(url_autorizacion)}" target="_blank" rel="noopener noreferrer" '
+                f'<a href="{escapar_html(url_autorizacion)}" target="_self" rel="noreferrer" '
                 'style="display:inline-block;background:#c62828;color:#ffffff;padding:10px 16px;'
                 'border-radius:8px;font-weight:700;text-decoration:none;">'
                 + ("RENOVAR AUTORIZACIÓN DE DRIVE" if drive_autorizado else "AUTORIZAR GOOGLE DRIVE")
@@ -4585,8 +4730,8 @@ if seccion_activa == "Administración":
                 unsafe_allow_html=True,
             )
             st.caption(
-                "Se abrirá una pestaña segura: elige la cuenta propietaria de la carpeta de SAFARA. "
-                "Tu sesión de esta pestaña se conservará aunque la autorización falle o se cancele."
+                "Elige la cuenta propietaria de la carpeta de SAFARA. "
+                "Al terminar, Google volverá a abrir SAFARA en esta misma pestaña."
             )
 
           if drive_autorizado:

@@ -26,29 +26,6 @@ class CorreoGastosConfig:
         return cls(remitente, password)
 
 
-def enviar_aviso_cambio_clave(config, destinatario):
-    """Envía un aviso sin incluir la contraseña ni enlaces privados."""
-    if config is None or not destinatario:
-        return False
-    try:
-        mensaje = EmailMessage()
-        mensaje["From"] = config.remitente
-        mensaje["To"] = destinatario
-        mensaje["Subject"] = "SAFARA · Contraseña actualizada"
-        mensaje.set_content(
-            "La contraseña de tu cuenta de SAFARA se ha actualizado. "
-            "Si no reconoces este cambio, ponte en contacto con Administración."
-        )
-        with smtplib.SMTP_SSL(
-            "smtp.gmail.com", 465, timeout=8, context=ssl.create_default_context()
-        ) as smtp:
-            smtp.login(config.remitente, config.contrasena_aplicacion)
-            smtp.send_message(mensaje)
-    except (OSError, ValueError, smtplib.SMTPException):
-        return False
-    return True
-
-
 def crear_aviso_gasto(remitente, gasto):
     mensaje = EmailMessage()
     mensaje["From"] = remitente

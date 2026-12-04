@@ -918,8 +918,8 @@ st.markdown(
     }}
     .safara-bolo-meta {{ display:flex; flex-wrap:wrap; gap:3px 12px; color:#e0d6dd; font-size:.83rem; }}
     .safara-bolo-meta span {{ overflow-wrap:anywhere; min-width:0; }}
-    .safara-bolo-ropa {{ color:#ded4d8; font-size:.8rem; margin:.4rem 0 0; }}
-    .safara-bolo-ropa strong {{ color:#e7a4af; font-weight:600; }}
+    .safara-bolo-importe, .safara-bolo-ropa {{ color:#ded4d8; font-size:.8rem; margin:.4rem 0 0; }}
+    .safara-bolo-importe strong, .safara-bolo-ropa strong {{ color:#e7a4af; font-weight:600; }}
 
     .st-key-seccion_finanzas [role="radiogroup"] {{ gap:6px !important; }}
     .st-key-seccion_finanzas label[data-baseweb="radio"] {{
@@ -2236,6 +2236,8 @@ def render_lanzador_bolo_prioritario(usuario):
     b_hor = st.text_input("Hora", value="19:00h")
     b_lug = st.text_input("Lugar / municipio", max_chars=200)
     b_mapa = st.text_input("Enlace de Google Maps (opcional)", max_chars=2048)
+    b_importe = st.number_input("Importe de la actuación (€)", min_value=0.0, max_value=9999999999.99,
+                               value=None, step=0.01, format="%.2f", placeholder="Opcional")
     b_est = st.selectbox(
         "Estado inicial", ["CONFIRMADA", "EVALUACION", "STANDBY"]
     )
@@ -2273,6 +2275,7 @@ def render_lanzador_bolo_prioritario(usuario):
           nueva_actuacion = storage.crear_actuacion({
               "titulo": b_tit, "fecha": b_fec, "hora": b_hor,
               "lugar": b_lug, "estado": b_est, "enlace_maps": mapa,
+              "importe": b_importe,
           }, usuario)
         except SupabaseStorageOperationError:
           nueva_actuacion = None
@@ -2303,6 +2306,7 @@ def render_lanzador_bolo_prioritario(usuario):
       st.session_state.actuaciones.append({
           "id": nuevo_id_act, "titulo": b_tit, "fecha": b_fec, "hora": b_hor,
           "lugar": b_lug, "estado": b_est, "sheet_col": sheet_col_asignado, "enlace_maps": mapa,
+          "importe": b_importe,
       })
       if guardar_actuaciones_excel():
         registrar_auditoria("actuacion_creada", usuario, b_tit)
@@ -3395,12 +3399,20 @@ def mostrar_historico_actuaciones():
     confirmadas = sum(fila["estado"] == "CONFIRMADA" for fila in registros)
     anuladas = len(registros) - confirmadas
     etiqueta = f"{confirmadas} confirmadas · {anuladas} anuladas"
+    totales = []
+    for estado_resumen, nombre_resumen in (("CONFIRMADA", "Confirmadas"), ("ANULADA", "Anuladas")):
+      importes = [fila["importe"] for fila in registros
+                  if fila["estado"] == estado_resumen and fila.get("importe") is not None]
+      total = f"{formato_espanol(sum(importes))} €" if importes else "sin importes registrados"
+      totales.append(f"{nombre_resumen} · {total}")
+    resumen_importes = " / ".join(totales)
     barras.append(
         f'<div class="safara-archivo-fila"><span class="safara-archivo-anio">{anio}</span>'
         '<div><div class="safara-archivo-pista" aria-hidden="true">'
         f'<div class="safara-archivo-si" style="width:{100 * confirmadas / maximo:.2f}%"></div>'
         f'<div class="safara-archivo-no" style="width:{100 * anuladas / maximo:.2f}%"></div>'
-        f'</div><div class="safara-archivo-recuento">{etiqueta}</div></div></div>'
+        f'</div><div class="safara-archivo-recuento">{etiqueta}</div>'
+        f'<div class="safara-archivo-recuento">{resumen_importes}</div></div></div>'
     )
   st.markdown('<div class="safara-archivo">' + "".join(barras) + '</div>', unsafe_allow_html=True)
 
@@ -3414,10 +3426,12 @@ def mostrar_historico_actuaciones():
   listado = []
   for fila in visibles:
     clase_estado = " safara-archivo-estado-anulada" if fila["estado"] == "ANULADA" else ""
+    importe = fila.get("importe")
+    importe_texto = f"{formato_espanol(importe)} €" if importe is not None else "Sin importe registrado"
     listado.append(
         f'<div class="safara-archivo-evento"><strong>{escapar_html(fila["evento"])}</strong><br>'
         f'{fila["fecha"]:%d/%m/%Y} · <span class="safara-archivo-estado{clase_estado}">'
-        f'{fila["estado"].capitalize()}</span></div>'
+        f'{fila["estado"].capitalize()}</span> · {importe_texto}</div>'
     )
   st.markdown("".join(listado), unsafe_allow_html=True)
 
@@ -3725,6 +3739,12 @@ if seccion_activa == "Agenda & Bolos":
 
       fecha_y_hora = " · ".join(x for x in (escapar_html(f_ev_str), hora_ev_html) if x)
       lugar_html = f"<span>📍 {lugar_ev_html}</span>" if lugar_ev_html else ""
+      importe_bolo = ev.get("importe")
+      etiqueta_importe = "Importe acordado" if es_confirmada_oficial else "Importe propuesto"
+      importe_html = (
+          f'<p class="safara-bolo-importe"><strong>{etiqueta_importe}</strong> · {formato_espanol(importe_bolo)} €</p>'
+          if importe_bolo is not None else ""
+      )
       ropa_bolo = ev.get("ropa_actuacion") or {}
       prendas = [escapar_html(ropa_bolo[prenda]) for prenda in ("camiseta", "pantalon", "sudadera") if ropa_bolo.get(prenda)]
       ropa_html = (
@@ -3745,7 +3765,7 @@ if seccion_activa == "Agenda & Bolos":
           f'<article class="safara-bolo" style="--estado-bolo:{color_badge}">'
           f'<span class="safara-bolo-estado">{estado_badge}</span><h4>{titulo_ev_html}</h4>'
           f'<div class="safara-bolo-meta"><span>📅 {fecha_y_hora}</span>{lugar_html}</div>'
-          f'{ropa_html}{mapa_bolo}{aviso_bolo}</article>',
+          f'{importe_html}{ropa_html}{mapa_bolo}{aviso_bolo}</article>',
           unsafe_allow_html=True,
       )
 
@@ -4190,6 +4210,12 @@ if seccion_activa == "Administración":
               hora_editada = st.text_input("Hora (HH:MM)", value=str(ficha_edicion.get("hora") or "").removesuffix("h"))
               lugar_editado = st.text_input("Lugar", value=ficha_edicion.get("lugar", ""), max_chars=200)
               mapa_editado = st.text_input("Enlace de Google Maps (opcional)", value=ficha_edicion.get("enlace_maps", ""), max_chars=2048)
+              importe_anterior = ficha_edicion.get("importe")
+              importe_editado = st.number_input(
+                  "Importe de la actuación (€)", min_value=0.0, max_value=9999999999.99,
+                  value=float(importe_anterior) if importe_anterior is not None else None,
+                  step=0.01, format="%.2f", placeholder="Opcional",
+              )
               st.caption("Ropa actuación · visible cuando el bolo está confirmado")
               ropa_actual = ficha_edicion.get("ropa_actuacion") or {}
               camisetas = (None, *CAMISETAS_ACTUACION)
@@ -4214,7 +4240,7 @@ if seccion_activa == "Administración":
                   try:
                     resultado = storage.editar_actuacion(id_sel, {
                         "hora": hora_nueva, "lugar": lugar_editado, "enlace_maps": url_mapa,
-                        "actualizado_en": version,
+                        "actualizado_en": version, "importe": importe_editado,
                         "ropa_actuacion": {
                             "camiseta": camiseta,
                             "pantalon": pantalon,

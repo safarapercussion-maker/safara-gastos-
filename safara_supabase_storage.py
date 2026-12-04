@@ -10,7 +10,7 @@ import datetime as dt
 import json
 import time
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +37,21 @@ class SupabaseStorageAuthenticationError(SupabaseStorageOperationError):
 CAMISETAS_ACTUACION = ("camiseta roja Safara", "camiseta negra Safara", "camiseta blanca Safara")
 PANTALONES_ACTUACION = ("vaqueros claros", "pantalón negro")
 SUDADERA_ACTUACION = "sudadera negra Safara"
+
+
+def _importe_actuacion(valor: Any) -> Decimal | None:
+    if valor is None:
+        return None
+    try:
+        importe = Decimal(str(valor))
+        if not importe.is_finite() or not (0 <= importe <= Decimal("9999999999.99")):
+            raise ValueError("Importe fuera de rango.")
+        importe_redondeado = importe.quantize(Decimal("0.01"))
+        if importe != importe_redondeado:
+            raise ValueError("El importe admite dos decimales.")
+        return importe_redondeado
+    except InvalidOperation as error:
+        raise ValueError("Importe inválido.") from error
 
 
 _SECRET_SECTIONS = ("safara_supabase_storage", "safara_google_storage")
@@ -472,6 +487,7 @@ class SupabaseSafaraStorage:
                 join safara.usuarios u on u.id=v.usuario_id""",
             "Actuaciones": """select id, titulo, fecha, hora, lugar, estado, enlace_maps,
                 actualizado_en, cambios_aviso, to_jsonb(a)->'ropa_actuacion' as ropa_actuacion,
+                (to_jsonb(a)->>'importe')::numeric as importe,
                 id + 2 as sheet_col from safara.actuaciones a order by fecha, id""",
             "Gastos": """select g.id as \"ID\", g.referencia_anual as \"Referencia\", g.fecha as \"Fecha\", u.nombre as \"Usuario\",
                 g.concepto as \"Concepto\", g.importe as \"Importe\", g.fichero as \"Fichero\",
@@ -963,7 +979,8 @@ class SupabaseSafaraStorage:
     def leer_actuaciones_historicas(self) -> list[dict[str, Any]]:
         def callback(cursor):
             cursor.execute(
-                """select fecha, evento, estado from safara.actuaciones_historicas
+                """select fecha, evento, estado, (to_jsonb(a)->>'importe')::numeric as importe
+                   from safara.actuaciones_historicas a
                    where fecha >= date '2024-01-01' and fecha < date '2027-01-01'
                    order by fecha desc, evento"""
             )
@@ -974,17 +991,24 @@ class SupabaseSafaraStorage:
         enlace = validar_enlace_maps(data.get("enlace_maps"))
         if enlace is None:
             raise SupabaseStorageOperationError("El enlace de Google Maps no es válido.")
+        try:
+            importe = _importe_actuacion(data.get("importe"))
+        except ValueError as error:
+            raise SupabaseStorageOperationError("Importe de la actuación inválido.") from error
 
         def callback(cursor):
             cursor.execute("select pg_advisory_xact_lock(hashtext('safara-role-management'))")
             actor = self._administrador_activo(cursor, usuario)
             if not actor:
                 raise SupabaseStorageOperationError("La publicación requiere Administración.")
+            valores = (data["titulo"], self._as_date(data["fecha"]), data["hora"], data["lugar"],
+                       data["estado"], actor["id"], enlace)
+            columna = ", importe" if importe is not None else ""
+            parametro = ", %s" if importe is not None else ""
             cursor.execute(
-                """insert into safara.actuaciones (titulo, fecha, hora, lugar, estado, creado_por, enlace_maps)
-                   values (%s,%s,%s,%s,%s,%s,%s) returning id, actualizado_en""",
-                (data["titulo"], self._as_date(data["fecha"]), data["hora"], data["lugar"],
-                 data["estado"], actor["id"], enlace),
+                f"""insert into safara.actuaciones (titulo, fecha, hora, lugar, estado, creado_por, enlace_maps{columna})
+                    values (%s,%s,%s,%s,%s,%s,%s{parametro}) returning id, actualizado_en""",
+                (*valores, importe) if importe is not None else valores,
             )
             record = dict(data)
             row = cursor.fetchone()
@@ -1003,6 +1027,10 @@ class SupabaseSafaraStorage:
             hora = None
         if len(lugar) > 200 or enlace is None:
             return "invalida"
+        try:
+            importe = _importe_actuacion(data.get("importe"))
+        except ValueError:
+            return "invalida"
         ropa = data.get("ropa_actuacion", {})
         if (
             not isinstance(ropa, dict)
@@ -1020,7 +1048,8 @@ class SupabaseSafaraStorage:
             if not permisos:
                 return "denegada"
             cursor.execute(
-                """select hora, lugar, enlace_maps, estado, actualizado_en, to_jsonb(a)->'ropa_actuacion' as ropa_actuacion
+                """select hora, lugar, enlace_maps, estado, actualizado_en,
+                   to_jsonb(a)->'ropa_actuacion' as ropa_actuacion, (to_jsonb(a)->>'importe')::numeric as importe
                    from safara.actuaciones a where id=%s for update""", (actuacion_id,),
             )
             anterior = cursor.fetchone()
@@ -1039,19 +1068,25 @@ class SupabaseSafaraStorage:
                 ) if str(anterior[campo] or "") != valor
             ]
             ropa_cambiada = "ropa_actuacion" in data and ropa != (anterior.get("ropa_actuacion") or {})
-            if not cambios and not ropa_cambiada:
+            importe_cambiado = "importe" in data and importe != anterior.get("importe")
+            if not cambios and not ropa_cambiada and not importe_cambiado:
                 return "sin_cambios"
+            if importe_cambiado:
+                cambios.append("Importe")
+            campo_importe = ", importe=%s" if importe_cambiado else ""
+            valor_importe = (importe,) if importe_cambiado else ()
             if ropa_cambiada:
                 cursor.execute(
-                    """update safara.actuaciones set hora=%s, lugar=%s, enlace_maps=%s,
-                       cambios_aviso=coalesce(%s, cambios_aviso), ropa_actuacion=%s::jsonb where id=%s""",
-                    (hora_final, lugar, enlace, ", ".join(cambios) or None, json.dumps(ropa) if ropa else None, actuacion_id),
+                    f"""update safara.actuaciones set hora=%s, lugar=%s, enlace_maps=%s,
+                        cambios_aviso=coalesce(%s, cambios_aviso), ropa_actuacion=%s::jsonb{campo_importe} where id=%s""",
+                    (hora_final, lugar, enlace, ", ".join(cambios) or None, json.dumps(ropa) if ropa else None,
+                     *valor_importe, actuacion_id),
                 )
                 cambios.append("Ropa actuación")
             else:
                 cursor.execute(
-                    """update safara.actuaciones set hora=%s, lugar=%s, enlace_maps=%s, cambios_aviso=%s
-                       where id=%s""", (hora_final, lugar, enlace, ", ".join(cambios), actuacion_id),
+                    f"""update safara.actuaciones set hora=%s, lugar=%s, enlace_maps=%s, cambios_aviso=%s{campo_importe}
+                        where id=%s""", (hora_final, lugar, enlace, ", ".join(cambios), *valor_importe, actuacion_id),
                 )
             aviso = ", ".join(cambios)
             cursor.execute(

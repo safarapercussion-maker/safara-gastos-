@@ -1,6 +1,11 @@
 """Prueba de entrega y restablecimiento con una única cuenta ficticia."""
 
 import secrets
+import smtplib
+import ssl
+import time
+from email.message import EmailMessage
+from threading import Lock
 from urllib.parse import quote, unquote, urlsplit
 
 import streamlit as st
@@ -72,7 +77,7 @@ def diagnosticar_base(config):
     try:
         with psycopg.connect(config.database_url, sslmode="require", connect_timeout=5) as conexion:
             conexion.execute("select 1")
-    except psycopg.OperationalError as error:
+    except psycopg.Error as error:
         detalle = str(error).lower()
         if "password authentication failed" in detalle or error.sqlstate == "28P01":
             return "Supabase rechazó la contraseña de la base de pruebas."
@@ -80,6 +85,36 @@ def diagnosticar_base(config):
             return "La dirección Session pooler no corresponde al proyecto de pruebas."
         return "Streamlit no pudo conectar con Supabase de pruebas."
     return "La conexión a Supabase funciona, pero no se pudo guardar la cuenta ficticia."
+
+
+@st.cache_resource
+def control_prueba_correo():
+    return Lock(), {"ultimo": None}
+
+
+def comprobar_correo(config, email):
+    bloqueo, estado = control_prueba_correo()
+    with bloqueo:
+        ahora = time.monotonic()
+        if estado["ultimo"] is not None and ahora - estado["ultimo"] < 300:
+            return "Ya se intentó el envío hace menos de cinco minutos."
+        estado["ultimo"] = ahora
+    aviso = EmailMessage()
+    aviso["From"] = config.remitente
+    aviso["To"] = email
+    aviso["Subject"] = "SAFARA · Comprobación del correo de pruebas"
+    aviso.set_content("Este mensaje comprueba el correo saliente de Safara. No cambia ninguna contraseña.")
+    try:
+        with smtplib.SMTP_SSL(
+            "smtp.gmail.com", 465, timeout=8, context=ssl.create_default_context()
+        ) as smtp:
+            smtp.login(config.remitente, config.contrasena_aplicacion)
+            smtp.send_message(aviso)
+    except smtplib.SMTPAuthenticationError:
+        return "Gmail rechazó la contraseña de aplicación configurada."
+    except (OSError, smtplib.SMTPException):
+        return "No se pudo completar el envío a través de Gmail."
+    return "Gmail aceptó el mensaje de comprobación."
 
 
 st.set_page_config(page_title="Safara · Validación de recuperación")
@@ -133,9 +168,13 @@ if huella:
 with st.form("enviar_prueba", clear_on_submit=True):
     destino = st.text_input("Correo autorizado para la prueba", max_chars=254)
     enviar = st.form_submit_button("Enviar recuperación de prueba")
-if enviar:
+    solo_correo = st.form_submit_button("Comprobar solo el correo")
+if enviar or solo_correo:
     if not secrets.compare_digest(destino.strip().lower().encode(), email.encode()):
         st.info("Si el correo está autorizado, recibirá un enlace.")
+        st.stop()
+    if solo_correo:
+        st.info(comprobar_correo(correo, email))
         st.stop()
     try:
         cuenta_lista = crear_cuenta_ficticia(database, email)

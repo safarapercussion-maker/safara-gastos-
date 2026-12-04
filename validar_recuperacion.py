@@ -1,5 +1,6 @@
 """Prueba de entrega y restablecimiento con una única cuenta ficticia."""
 
+import hashlib
 import secrets
 import smtplib
 import ssl
@@ -57,9 +58,9 @@ def crear_cuenta_ficticia(database, email):
     return database._run(callback)
 
 
-@st.cache_resource
-def obtener_base():
-    return SupabaseSafaraStorage(configuracion_pruebas())
+@st.cache_resource(max_entries=1)
+def obtener_base(revision_clave, _config):
+    return SupabaseSafaraStorage(_config)
 
 
 def configuracion_pruebas():
@@ -138,7 +139,7 @@ except (FileNotFoundError, SupabaseStorageConfigurationError, ValueError):
 if not base_correcta or not correo or not validate_email(email):
     st.info("La app necesita una conexión de pruebas y su configuración de correo.")
     st.stop()
-database = obtener_base()
+database = obtener_base(hashlib.sha256(config.database_url.encode()).hexdigest(), config)
 
 if "safara_recuperar_seguridad" in st.query_params:
     st.session_state["huella_prueba"] = session_token_hash(st.query_params.pop("safara_recuperar_seguridad"))
@@ -181,7 +182,7 @@ if enviar or solo_correo:
     try:
         cuenta_lista = crear_cuenta_ficticia(database, email)
         entrega = preparar_enlace(database, email) if cuenta_lista else None
-    except SupabaseStorageOperationError:
+    except Exception:
         st.error(diagnosticar_base(config))
         st.stop()
     if entrega and enviar_enlace(correo, entrega, url_base=URL_PRUEBA):

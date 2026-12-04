@@ -64,7 +64,18 @@ def obtener_base(revision_clave, _config):
 
 
 def configuracion_pruebas():
-    clave = str(st.secrets.get("safara_test_database_password", ""))
+    clave = str(st.secrets.get("safara_test_database_password", "")).strip()
+    plantilla = str(st.secrets.get("safara_test_database_template", "")).strip()
+    prefijo = f"postgresql://postgres.{PROYECTO_PRUEBAS}:"
+    sufijo = f"@{SERVIDOR_PRUEBAS}:5432/postgres"
+    if plantilla.startswith(prefijo) and sufijo in plantilla:
+        embebida, cola = plantilla[len(prefijo):].rsplit(sufijo, 1)
+        if cola in ("", "?sslmode=require") and embebida not in (
+            "", "[YOUR-DATABASE-PASSWORD]", "[YOUR-PASSWORD]",
+        ):
+            clave = unquote(embebida).strip()
+    if clave.startswith("[") and clave.endswith("]"):
+        clave = clave[1:-1]
     if not clave:
         raise ValueError("Falta la contraseña de Supabase de pruebas.")
     return SupabaseStorageConfig.from_secrets({

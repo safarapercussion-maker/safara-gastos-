@@ -270,6 +270,9 @@ st.markdown(
         font-family: 'Montserrat', sans-serif !important;
     }}
 
+    .safara-alta-nombre {{ color:#f4eef0; font-size:.96rem; font-weight:700; margin:0 0 .25rem; overflow-wrap:anywhere; }}
+    .safara-alta-correo {{ color:#e0d3d9; font-size:.85rem; margin:0; overflow-wrap:anywhere; }}
+
     /* El historial usa una flecha CSS, independiente de la fuente de iconos. */
     [class*="st-key-historial_gasto_"] [data-testid="stExpander"] details {{
         background: #15171d;
@@ -2972,8 +2975,11 @@ def mostrar_bandeja_altas(actor):
     with st.container(border=True):
       texto, accion = st.columns([3, 1], gap="small")
       with texto:
-        st.text(fila["nombre"])
-        st.caption(escapar_html(fila["email"]))
+        st.markdown(
+            f'<p class="safara-alta-nombre">{escapar_html(fila["nombre"])}</p>'
+            f'<p class="safara-alta-correo">{escapar_html(fila["email"])}</p>',
+            unsafe_allow_html=True,
+        )
       with accion:
         if aprobacion and fila["id"] == aprobada["id"]:
           st.button("Aprobado", key=f"alta_aprobada_{fila['id']}", disabled=True)
@@ -2990,7 +2996,12 @@ def mostrar_bandeja_altas(actor):
               invalidar_usuarios_compartidos()
               st.session_state["_alta_aprobada_safara"] = (posicion, fila)
               st.rerun()
-            st.warning("No se pudo aprobar la solicitud. Comprueba los permisos y que no exista ya esa cuenta.")
+            mensaje_error = {
+                "conflicto": "Ya existe una cuenta con ese nombre o correo.",
+                "denegada": "Tu cuenta no tiene permiso para aprobar solicitudes.",
+                "no_disponible": "La solicitud ya se gestionó o se retiró. Actualiza la lista.",
+            }.get(estado, "No se pudo completar la aprobación. Inténtalo de nuevo en unos momentos.")
+            st.warning(mensaje_error)
             continue
           config = CorreoGastosConfig.from_secrets(st.secrets)
           if not config:

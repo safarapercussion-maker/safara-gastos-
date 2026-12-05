@@ -63,9 +63,10 @@ from safara_supabase_storage import (
 from safara_maintenance import crear_paquete_financiero_descargable, run_google_maintenance
 from safara_correo_gastos import CorreoGastosConfig, enviar_aviso_cambio_clave, enviar_aviso_gasto
 from safara_recuperacion import consumir_enlace, enviar_enlace, preparar_enlace
+import safara_altas as altas_safara
 from safara_altas import (
     activar_alta, aprobar_alta, cancelar_envio, correo_de_alta_valido, enviar_enlace_alta,
-    reservar_acceso, solicitar_alta, solicitud_para_activar, solicitudes_pendientes, verificar_correo,
+    reservar_acceso, solicitud_para_activar, verificar_correo,
 )
 from safara_poll_display import agrupar_por_instrumento
 from safara_production import conexion_de_produccion_valida
@@ -2820,30 +2821,61 @@ def entregar_enlace_alta(database, config, entrega, revertir_aprobacion=False):
 
 def mostrar_solicitud_alta():
   st.markdown("### Solicitar alta")
-  st.caption("Verifica tu correo. Cuando Administración apruebe tu solicitud, recibirás el enlace para crear tu contraseña.")
-  config = CorreoGastosConfig.from_secrets(st.secrets)
-  if not config:
-    st.warning("Las altas están temporalmente indisponibles. Inténtalo más tarde.")
-    return
-  with st.form("solicitar_alta_verificada"):
+  st.caption("Completa tu ficha. Podrás entrar con tu nombre y contraseña cuando Administración apruebe tu solicitud.")
+  version = st.session_state.get("_form_alta_directa", 0)
+  with st.form(f"solicitar_alta_directa_{version}"):
     nombre = st.text_input("Nombre y apellidos", max_chars=80, autocomplete="name")
     correo = st.text_input("Correo electrónico", max_chars=254, autocomplete="email")
-    if st.form_submit_button("Solicitar alta"):
-      if validate_display_name(normalize_display_name(nombre)) or not correo_de_alta_valido(correo.strip()):
-        st.error("Revisa el nombre completo y el correo electrónico.")
-        return
-      storage = almacenamiento_sesiones_navegador()
-      if not storage:
-        st.warning("Las altas están temporalmente indisponibles. Inténtalo más tarde.")
-        return
-      try:
-        entrega = solicitar_alta(storage, nombre, correo)
-      except SupabaseStorageOperationError:
-        st.warning("No pudimos registrar la solicitud. Inténtalo más tarde.")
-        return
-      if entrega:
-        entregar_enlace_alta(storage, config, entrega)
-      st.info("Si la solicitud puede tramitarse, recibirás un correo. Revisa también el correo no deseado.")
+    movil = st.text_input("Teléfono móvil", max_chars=30, autocomplete="tel")
+    nacimiento = st.date_input(
+        "Fecha de nacimiento", value=None, min_value=datetime.date(1950, 1, 1),
+        max_value=datetime.date.today(), format="DD/MM/YYYY",
+    )
+    instrumento = st.selectbox("Instrumento principal", ["Repenike", "Caja", "Surdo", "Surdo de contra", "Ganza (bailarinas)"])
+    clave = st.text_input("Contraseña", type="password", max_chars=128, autocomplete="new-password")
+    repetir = st.text_input("Repite tu contraseña", type="password", max_chars=128, autocomplete="new-password")
+    consentimiento = st.checkbox("Acepto la política de privacidad y los derechos de imagen.")
+    enviar = st.form_submit_button("Solicitar alta")
+    if st.session_state.pop("_confirmacion_alta_directa", False):
+      st.success("Solicitud enviada. Pendiente de aprobación.")
+    if not enviar:
+      return
+    telefono = validate_phone(movil)
+    error = (
+        validate_display_name(nombre)
+        or ("Revisa el correo electrónico." if not correo_de_alta_valido(correo.strip()) else None)
+        or ("Introduce un número de teléfono válido." if not telefono else None)
+        or ("Introduce tu fecha de nacimiento." if nacimiento is None else None)
+        or validate_password(clave)
+        or ("Las contraseñas no coinciden." if clave != repetir else None)
+        or ("Marca la casilla de privacidad para continuar." if not consentimiento else None)
+    )
+    if error:
+      st.error(error)
+      return
+    storage = almacenamiento_sesiones_navegador()
+    if not storage:
+      st.warning("Las altas están temporalmente indisponibles. Inténtalo más tarde.")
+      return
+    sal, huella = hash_password(clave)
+    perfil = {
+        "password_salt": sal, "password_hash": huella, "fecha": nacimiento.isoformat(),
+        "telefono": telefono, "instrumento": instrumento,
+        "consentimiento_en": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+    }
+    try:
+      resultado = altas_safara.registrar_solicitud_directa(storage, nombre, correo, perfil)
+    except SupabaseStorageOperationError:
+      st.warning("No pudimos registrar la solicitud. Inténtalo más tarde.")
+      return
+    if resultado == "pendiente":
+      st.session_state["_form_alta_directa"] = version + 1
+      st.session_state["_confirmacion_alta_directa"] = True
+      st.rerun()
+    if resultado == "limitada":
+      st.warning("Hay muchas solicitudes ahora mismo. Inténtalo más tarde.")
+    else:
+      st.warning("No se pudo registrar la solicitud. Si ya la enviaste o tienes una cuenta, contacta con Administración.")
 
 
 def mostrar_enlace_alta():
@@ -2922,17 +2954,16 @@ def mostrar_bandeja_altas(actor):
   st.markdown("#### Solicitudes pendientes")
   aprobacion = st.session_state.pop("_alta_aprobada_safara", None)
   storage = almacenamiento_sesiones_navegador()
-  config = CorreoGastosConfig.from_secrets(st.secrets)
-  if not storage or not config:
-    st.warning("No se pueden aprobar altas mientras la base o el correo estén indisponibles.")
+  if not storage:
+    st.warning("No se pueden aprobar altas mientras la base esté indisponible.")
     return
   try:
-    pendientes = solicitudes_pendientes(storage, actor)
+    pendientes = altas_safara.listar_solicitudes_para_aprobar(storage, actor)
   except SupabaseStorageOperationError:
     st.warning("No se pudo cargar la lista. Inténtalo más tarde.")
     return
   if not pendientes:
-    st.caption("No hay solicitudes verificadas pendientes.")
+    st.caption("No hay solicitudes pendientes.")
   filas = list(pendientes)
   if aprobacion:
     posicion, aprobada = aprobacion
@@ -2946,9 +2977,25 @@ def mostrar_bandeja_altas(actor):
       with accion:
         if aprobacion and fila["id"] == aprobada["id"]:
           st.button("Aprobado", key=f"alta_aprobada_{fila['id']}", disabled=True)
-          st.success("Solicitud aprobada. Correo de activación enviado.")
+          st.success("Solicitud aprobada. La cuenta ya puede acceder." if fila["directa"] else
+                     "Solicitud anterior aprobada. Correo de activación enviado.")
           continue
         if st.button("Aprobar", key=f"aprobar_alta_{fila['id']}"):
+          if fila["directa"]:
+            try:
+              estado = altas_safara.aprobar_solicitud_directa(storage, fila["id"], actor)
+            except SupabaseStorageOperationError:
+              estado = "error"
+            if estado == "activada":
+              invalidar_usuarios_compartidos()
+              st.session_state["_alta_aprobada_safara"] = (posicion, fila)
+              st.rerun()
+            st.warning("No se pudo aprobar la solicitud. Comprueba los permisos y que no exista ya esa cuenta.")
+            continue
+          config = CorreoGastosConfig.from_secrets(st.secrets)
+          if not config:
+            st.warning("Falta configurar el correo para esta solicitud anterior.")
+            continue
           try:
             entrega = aprobar_alta(storage, fila["id"], actor)
           except SupabaseStorageOperationError:
@@ -3103,6 +3150,7 @@ if not st.session_state.usuario_autenticado:
             (nombre for nombre in usuarios_login if normalized_name_key(nombre) == clave_login),
             None,
         )
+        base_acceso = None
         if supabase_storage_enabled(st.secrets):
           base_acceso = almacenamiento_sesiones_navegador()
           try:
@@ -3115,13 +3163,22 @@ if not st.session_state.usuario_autenticado:
           if not habilitado:
             st.error("El nombre o la contraseña no son correctos.")
             st.stop()
-        user_info = usuarios_login.get(nombre_login, {})
+        pendiente = {}
+        if not nombre_login and base_acceso:
+          try:
+            pendiente = altas_safara.credenciales_solicitud_pendiente(base_acceso, nombre_ingresado)
+          except SupabaseStorageOperationError:
+            st.warning("No se puede verificar el acceso ahora. Vuelve a intentarlo en unos minutos.")
+            st.stop()
+        user_info = usuarios_login.get(nombre_login, pendiente)
         coincide = verify_password(
             password_login,
             user_info.get("password_salt", "AAAAAAAAAAAAAAAAAAAAAA=="),
             user_info.get("password_hash", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
         )
-        if nombre_login and coincide:
+        if pendiente and coincide:
+          st.info("Tu alta está pendiente de aprobación.")
+        elif nombre_login and coincide:
           if supabase_storage_enabled(st.secrets) and not activar_sesion_navegador(
               nombre_login, password_hash_esperado=user_info["password_hash"],
           ):

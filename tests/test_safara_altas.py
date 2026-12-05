@@ -96,6 +96,37 @@ class AltasTests(unittest.TestCase):
         self.assertEqual(primera[-1],8)
 
 
+    def test_solicitud_directa_reserva_identidad_y_no_envia_correo(self):
+        perfil = {"password_hash": "huella", "password_salt": "sal", "fecha": "2000-01-02"}
+        self.cursor.fetchone.side_effect = [{"intentos": 1}, None, {"id": "solicitud"}]
+        with patch.object(altas, "enviar_enlace_alta") as correo:
+            self.assertEqual(altas.registrar_solicitud_directa(self.storage, "Socio Ficticio",
+                             "SOCIO@Example.INVALID", perfil), "pendiente")
+        correo.assert_not_called()
+        sql, params = self.cursor.execute.call_args.args
+        self.assertIn("perfil_pendiente", sql)
+        self.assertEqual(params[:3], ("Socio Ficticio", "socio@example.invalid", "socio ficticio"))
+
+    def test_aprobacion_directa_requiere_admin_y_crea_usuario_una_vez(self):
+        self.storage._administrador_activo.return_value = None
+        self.assertEqual(altas.aprobar_solicitud_directa(self.storage, "solicitud", "Socio"), "denegada")
+        self.storage._administrador_activo.return_value = {"id": "admin"}
+        perfil = dict(password_hash="huella", password_salt="sal", telefono="+34600000000",
+                      fecha="2000-01-02", instrumento="Caja", consentimiento_en="2026-12-05T00:00:00Z", rol="admin")
+        self.cursor.fetchone.side_effect = [
+            {"nombre": "Socio Ficticio", "email": "socio@example.invalid", "perfil_pendiente": perfil},
+            {"id": "nuevo"}, None,
+        ]
+        self.assertEqual(altas.aprobar_solicitud_directa(self.storage, "solicitud", "Admin"), "activada")
+        self.assertEqual(altas.aprobar_solicitud_directa(self.storage, "solicitud", "Admin"), "no_disponible")
+        sentencias = [c.args for c in self.cursor.execute.call_args_list]
+        altas_usuario = [c for c in sentencias if "insert into safara.usuarios" in c[0]]
+        self.assertEqual(len(altas_usuario), 1)
+        self.assertIn("'usuario'", altas_usuario[0][0])
+        self.assertEqual(altas_usuario[0][1][-3], "2000-01-02")
+        self.assertTrue(any("perfil_pendiente=null" in c[0] for c in sentencias))
+
+
 class AltasInterfazTests(unittest.TestCase):
     def vista(self, funcion, codigo):
         fuente = (Path(__file__).resolve().parents[1] / "app.py").read_text(encoding="utf-8")
@@ -122,14 +153,17 @@ def almacenamiento_sesiones_navegador():
     return True
 def escapar_html(texto):
     return html.escape(texto)
-def solicitudes_pendientes(storage, actor):
-    return [dict(id=str(i), nombre=f'Socio {i}', email=f'socio{i}@example.invalid')
-            for i in range(5) if i not in st.session_state.get('prueba_aprobados', [])]
-def aprobar_alta(storage, solicitud_id, actor):
-    st.session_state['prueba_aprobados'] = [int(solicitud_id)]
-    return dict(email='socio@example.invalid')
-def entregar_enlace_alta(*args, **kwargs):
-    return True
+class altas_safara:
+    @staticmethod
+    def listar_solicitudes_para_aprobar(storage, actor):
+        return [dict(id=str(i), nombre=f'Socio {i}', email=f'socio{i}@example.invalid', directa=True)
+                for i in range(5) if i not in st.session_state.get('prueba_aprobados', [])]
+    @staticmethod
+    def aprobar_solicitud_directa(storage, solicitud_id, actor):
+        st.session_state['prueba_aprobados'] = [int(solicitud_id)]
+        return 'activada'
+def invalidar_usuarios_compartidos():
+    pass
 mostrar_bandeja_altas('Administrador ficticio')
 """)
         app.secrets["test"] = True
@@ -142,13 +176,73 @@ mostrar_bandeja_altas('Administrador ficticio')
         self.assertTrue(app.button(key="alta_aprobada_2").disabled)
         self.assertIn("Solicitud aprobada", app.success[0].value)
 
-    def test_alta_publica_solo_pide_nombre_y_correo(self):
+    def test_alta_publica_rellena_ficha_y_confirma_pendiente(self):
         app = self.vista("mostrar_solicitud_alta", """
-class CorreoGastosConfig:
+import datetime
+from safara_security import validate_display_name, validate_phone, validate_password, hash_password
+from safara_altas import correo_de_alta_valido
+def almacenamiento_sesiones_navegador():
+    return True
+class altas_safara:
     @staticmethod
-    def from_secrets(secrets):
-        return True
+    def registrar_solicitud_directa(storage, nombre, correo, perfil):
+        assert perfil['fecha'] == '1998-06-15'
+        assert perfil['password_hash'] != 'Ficticia123456'
+        return 'pendiente'
 mostrar_solicitud_alta()
 """).run()
         self.assertFalse(app.exception)
-        self.assertEqual([x.label for x in app.text_input], ["Nombre y apellidos", "Correo electrónico"])
+        app.text_input[0].set_value("Socio Ficticio")
+        app.text_input[1].set_value("socio@example.invalid")
+        app.text_input[2].set_value("600000000")
+        app.date_input[0].set_value(__import__("datetime").date(1998, 6, 15))
+        app.text_input[3].set_value("Ficticia123456")
+        app.text_input[4].set_value("Ficticia123456")
+        app.checkbox[0].check()
+        app.button[0].click().run()
+        self.assertFalse(app.exception)
+        self.assertIn("Pendiente de aprobación", app.success[0].value)
+        self.assertFalse(app.text_input[3].value)
+
+    def test_pendiente_solo_avisa_con_contrasena_correcta_y_no_abre_sesion(self):
+        fuente = (Path(__file__).resolve().parents[1] / "app.py").read_text(encoding="utf-8")
+        acceso = next(n for n in ast.walk(ast.parse(fuente))
+                      if isinstance(n, ast.If) and isinstance(n.test, ast.Name) and n.test.id == "iniciar_sesion")
+        temporal = tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1])
+        self.addCleanup(temporal.cleanup)
+        archivo = Path(temporal.name) / "acceso_pendiente.py"
+        archivo.write_text("""
+import datetime
+import streamlit as st
+from safara_security import normalize_display_name, normalized_name_key, hash_password, verify_password
+st.session_state.setdefault("fallos_acceso", 0)
+st.session_state.setdefault("bloqueado_hasta", None)
+nombre_ingresado = "Socio Ficticio"
+password_login = st.text_input("Contraseña", type="password")
+iniciar_sesion = st.button("Entrar")
+cargar_usuarios_seguro = dict
+def supabase_storage_enabled(secrets):
+    return True
+def almacenamiento_sesiones_navegador():
+    return True
+def reservar_acceso(*args):
+    return True
+class altas_safara:
+    @staticmethod
+    def credenciales_solicitud_pendiente(*args):
+        sal, huella = hash_password("Ficticia123456")
+        return {"password_salt": sal, "password_hash": huella}
+""" + ast.unparse(acceso), encoding="utf-8")
+        app = AppTest.from_file(str(archivo))
+        app.secrets["test"] = True
+        app.run()
+        app.text_input[0].set_value("Incorrecta123456")
+        app.button[0].click().run()
+        self.assertFalse(app.exception)
+        self.assertIn("no son correctos", app.error[0].value)
+        self.assertFalse(app.info)
+        app.text_input[0].set_value("Ficticia123456")
+        app.button[0].click().run()
+        self.assertFalse(app.exception)
+        self.assertIn("Tu alta está pendiente de aprobación", app.info[0].value)
+        self.assertNotIn("usuario_autenticado", app.session_state)

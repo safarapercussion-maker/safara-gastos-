@@ -1,6 +1,7 @@
 """Solicitudes de alta y límites compartidos del servidor SAFARA."""
 
 import hashlib
+import json
 import re
 import smtplib
 import ssl
@@ -221,4 +222,110 @@ def activar_alta(database, huella, datos):
         cursor.execute("insert into safara.auditoria (evento,usuario_id) values (%s,%s)",
                        ("alta_usuario_verificada",usuario["id"]))
         return "activada"
+    return database._run(callback)
+
+
+def registrar_solicitud_directa(database, nombre, email, perfil):
+    nombre = normalize_display_name(nombre)
+    clave = normalized_name_key(nombre)
+    email = str(email or "").strip().lower()
+    if validate_display_name(nombre) or not correo_de_alta_valido(email):
+        return "invalida"
+
+    def callback(cursor):
+        cursor.execute("select pg_advisory_xact_lock(hashtext('safara-altas-envio'))")
+        if not _reservar_intento(cursor, "alta_directa", "global", "1 hour", 30):
+            return "limitada"
+        cursor.execute(
+            """select 1 from safara.usuarios
+               where lower(btrim(email))=%s or lower(btrim(nombre))=lower(%s)
+               union all
+               select 1 from safara.solicitudes_alta
+               where nombre_clave=%s and perfil_pendiente is not null limit 1""", (email, nombre, clave),
+        )
+        if cursor.fetchone():
+            return "conflicto"
+        cursor.execute(
+            """insert into safara.solicitudes_alta (nombre,email,nombre_clave,perfil_pendiente)
+               values (%s,%s,%s,%s::jsonb)
+               on conflict (email) do update set nombre=excluded.nombre,nombre_clave=excluded.nombre_clave,
+                  perfil_pendiente=excluded.perfil_pendiente,token_hash=null,caduca_en=null,
+                  creado_en=now()
+               where safara.solicitudes_alta.perfil_pendiente is null
+                 and safara.solicitudes_alta.correo_verificado_en is null
+                 and safara.solicitudes_alta.aprobado_en is null
+                 and safara.solicitudes_alta.activado_en is null returning id""",
+            (nombre, email, clave, json.dumps(perfil)),
+        )
+        return "pendiente" if cursor.fetchone() else "conflicto"
+
+    return database._run(callback)
+
+
+def credenciales_solicitud_pendiente(database, nombre):
+    def callback(cursor):
+        cursor.execute(
+            """select perfil_pendiente->>'password_salt' as password_salt,
+                      perfil_pendiente->>'password_hash' as password_hash
+               from safara.solicitudes_alta where nombre_clave=%s and perfil_pendiente is not null
+                 and aprobado_en is null and activado_en is null""", (normalized_name_key(nombre),),
+        )
+        return cursor.fetchone() or {}
+
+    return database._run(callback)
+
+
+def aprobar_solicitud_directa(database, solicitud_id, actor):
+    def callback(cursor):
+        cursor.execute("select pg_advisory_xact_lock(hashtext('safara-role-management'))")
+        admin = database._administrador_activo(cursor, actor)
+        if not admin:
+            return "denegada"
+        cursor.execute(
+            """select nombre,email,perfil_pendiente from safara.solicitudes_alta where id=%s
+               and perfil_pendiente is not null and aprobado_en is null and activado_en is null for update""",
+            (solicitud_id,),
+        )
+        fila = cursor.fetchone()
+        if not fila:
+            return "no_disponible"
+        perfil = fila["perfil_pendiente"]
+        cursor.execute(
+            """insert into safara.usuarios
+               (nombre,rol,password_salt,password_hash,email,telefono,fecha_nacimiento,instrumento,rgpd_aceptado_en)
+               values (%s,'usuario',%s,%s,%s,%s,%s,%s,%s) on conflict do nothing returning id""",
+            (fila["nombre"], perfil["password_salt"], perfil["password_hash"], fila["email"],
+             perfil["telefono"], perfil["fecha"], perfil["instrumento"], perfil["consentimiento_en"]),
+        )
+        nuevo = cursor.fetchone()
+        if not nuevo:
+            return "conflicto"
+        cursor.execute(
+            """update safara.solicitudes_alta set aprobado_en=now(),aprobado_por=%s,activado_en=now(),
+                perfil_pendiente=null,token_hash=null,caduca_en=null where id=%s""",
+            (admin["id"], solicitud_id),
+        )
+        cursor.execute(
+            "insert into safara.auditoria (evento,usuario_id,detalle) values (%s,%s,%s)",
+            ("alta_solicitud_aprobada", admin["id"], str(solicitud_id)),
+        )
+        return "activada"
+
+    return database._run(callback)
+
+
+def listar_solicitudes_para_aprobar(database, actor):
+    def callback(cursor):
+        cursor.execute("select pg_advisory_xact_lock(hashtext('safara-role-management'))")
+        if not database._administrador_activo(cursor, actor):
+            return []
+        cursor.execute(
+            """select id,nombre,email,perfil_pendiente is not null as directa
+               from safara.solicitudes_alta
+               where aprobado_en is null and activado_en is null
+                 and (perfil_pendiente is not null or correo_verificado_en is not null)
+               order by creado_en,id limit 100"""
+        )
+        return list(cursor.fetchall())
+
     return database._run(callback)

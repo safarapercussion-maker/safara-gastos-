@@ -1745,11 +1745,8 @@ def procesar_voto_encuesta(encuesta_id, usuario_id, clave, respuesta, ciclo_espe
 
 def obtener_voto_usuario(encuesta_id, usuario_id):
   ciclo_target = ciclo_de_encuesta(encuesta_id)
-  df = st.session_state.get(
-      "votos_historial",
-      pd.DataFrame(columns=["encuesta_id", "ciclo_id", "usuario_id", "respuesta", "actualizado_en"]),
-  )
-  if df.empty:
+  df = st.session_state.get("votos_historial")
+  if df is None or df.empty:
     return None
   res = df[
       (df["encuesta_id"] == str(encuesta_id))
@@ -1765,11 +1762,8 @@ def obtener_todos_votos_encuesta(encuesta_id):
   ciclo_target = ciclo_de_encuesta(encuesta_id)
   # Un retorno externo (OAuth) puede reconstruir la sesión en un rerun. Este
   # acceso defensivo garantiza que una encuesta vacía nunca derribe el panel.
-  df = st.session_state.get(
-      "votos_historial",
-      pd.DataFrame(columns=["encuesta_id", "ciclo_id", "usuario_id", "respuesta", "actualizado_en"]),
-  )
-  if df.empty:
+  df = st.session_state.get("votos_historial")
+  if df is None or df.empty:
     return pd.DataFrame()
   return df[
       (df["encuesta_id"] == str(encuesta_id))
@@ -1832,21 +1826,14 @@ def render_control_encuesta_en_vivo(encuesta_id, usuario_id, clave):
     )
 
   df_votos = obtener_todos_votos_encuesta(encuesta_id)
-  confirmados = (
-      len(df_votos[df_votos["respuesta"] == "SI"])
-      if not df_votos.empty
-      else 0
-  )
+  personas = df_votos.loc[df_votos["respuesta"].eq("SI"), "usuario_id"] if not df_votos.empty else []
+  confirmados = len(personas)
   if encuesta_id == "cena_proxima":
     st.caption(f"🟢 {confirmados} Safarers confirmados para cena")
   elif str(encuesta_id).startswith("bolo_"):
     st.caption(f"🟢 {confirmados} Safarers confirmados para este bolo")
-    mostrar_confirmados_por_instrumento(
-        df_votos[df_votos["respuesta"] == "SI"]["usuario_id"]
-        if not df_votos.empty else []
-    )
+    mostrar_confirmados_por_instrumento(personas)
   else:
-    personas = df_votos.loc[df_votos["respuesta"].eq("SI"), "usuario_id"] if not df_votos.empty else []
     instrumentos = agrupar_por_instrumento(personas, st.session_state.usuarios_registrados)
     alcanzado = resultado_quorum(confirmados, len(instrumentos["Repenike"]), len(instrumentos["Caja"])) == "CONFIRMADO"
     estado = "Ensayo confirmado" if alcanzado else "Pendiente de quórum"
@@ -2140,8 +2127,13 @@ def preparar_finanzas(clave_reintento):
       storage = obtener_almacenamiento_google()
       if storage is None:
         raise StorageOperationError("No se pudo obtener el almacenamiento financiero.")
-      gastos = pd.DataFrame(storage.read_records("Gastos"))
-      caja = {item["clave"]: item["valor"] for item in storage.read_records("Caja")}
+      leer_finanzas = getattr(storage, "leer_caja_y_gastos", None) if usar_almacenamiento_supabase(storage) else None
+      if leer_finanzas is not None:
+        registros, caja = leer_finanzas()
+      else:
+        registros = storage.read_records("Gastos")
+        caja = {item["clave"]: item["valor"] for item in storage.read_records("Caja")}
+      gastos = pd.DataFrame(registros)
       saldo = float(caja["saldo_caja"])
     else:
       gastos = pd.read_excel(EXCEL_FILE) if os.path.exists(EXCEL_FILE) else pd.DataFrame()
@@ -4185,6 +4177,9 @@ if seccion_activa == "Caja & Finanzas":
             st.error("No se ha podido guardar el gasto. Inténtalo de nuevo.")
 
   else:
+    def cambiar_pagina_gastos(pagina):
+      st.session_state.historial_pagina_gastos = pagina
+
     @st.fragment(run_every="15s")
     def mostrar_historial_gastos():
       st.markdown("#### Historial de gastos")
@@ -4225,7 +4220,7 @@ if seccion_activa == "Caja & Finanzas":
         st.info("No hay gastos que coincidan con los filtros.")
 
       fecha_anterior = None
-      admin = es_administrador(usuario_actual)
+      admin = any(gasto.get("Aviso Correo") for gasto in gastos) and es_administrador(usuario_actual)
       for gasto in gastos:
         fecha = gasto["Fecha"].strftime("%d/%m/%Y")
         if fecha != fecha_anterior:
@@ -4286,15 +4281,13 @@ if seccion_activa == "Caja & Finanzas":
       if pagina or hay_mas:
         anterior, posicion, siguiente = st.columns(3)
         with anterior:
-          if st.button("Anterior", disabled=pagina == 0, key="gastos_pagina_anterior"):
-            st.session_state.historial_pagina_gastos = pagina - 1
-            st.rerun()
+          st.button("Anterior", disabled=pagina == 0, key="gastos_pagina_anterior",
+                    on_click=cambiar_pagina_gastos, args=(pagina - 1,))
         with posicion:
           st.caption(f"Página {pagina + 1}")
         with siguiente:
-          if st.button("Siguiente", disabled=not hay_mas, key="gastos_pagina_siguiente"):
-            st.session_state.historial_pagina_gastos = pagina + 1
-            st.rerun()
+          st.button("Siguiente", disabled=not hay_mas, key="gastos_pagina_siguiente",
+                    on_click=cambiar_pagina_gastos, args=(pagina + 1,))
 
     mostrar_historial_gastos()
 

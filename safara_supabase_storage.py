@@ -54,6 +54,14 @@ def _importe_actuacion(valor: Any) -> Decimal | None:
         raise ValueError("Importe inválido.") from error
 
 
+_CONSULTA_GASTOS = """select g.id as \"ID\", g.referencia_anual as \"Referencia\", g.fecha as \"Fecha\", u.nombre as \"Usuario\",
+                g.concepto as \"Concepto\", g.importe as \"Importe\", g.fichero as \"Fichero\",
+                g.estado_reembolso as \"Reembolsado\", coalesce(g.enlace_ticket, '') as \"Enlace Ticket\",
+                coalesce(g.drive_file_id, '') as \"Drive File ID\", coalesce(g.mime_type, '') as \"MIME Type\",
+                g.estado_justificante as \"Estado Justificante\"
+                from safara.gastos g join safara.usuarios u on u.id=g.usuario_id"""
+
+
 _SECRET_SECTIONS = ("safara_supabase_storage", "safara_google_storage")
 
 
@@ -516,6 +524,22 @@ class SupabaseSafaraStorage:
             raise SupabaseStorageOperationError("La persona usuaria ya no está disponible.")
         return row["id"]
 
+
+    def leer_caja_y_gastos(self) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        """Lee el saldo y los gastos en una consulta y una misma instantánea."""
+        def callback(cursor):
+            cursor.execute(
+                f"""select
+                    (select coalesce(jsonb_agg(g order by g."Fecha" desc, g."ID" desc), '[]'::jsonb)
+                     from ({_CONSULTA_GASTOS}) as g) as gastos,
+                    (select coalesce(jsonb_object_agg(clave, valor), '{{}}'::jsonb)
+                     from safara.caja) as caja"""
+            )
+            fila = cursor.fetchone()
+            return fila["gastos"], fila["caja"]
+
+        return self._run(callback)
+
     def read_records(self, entity: str) -> list[dict[str, Any]]:
         queries = {
             "Usuarios": """select nombre as \"Nombre\", rol, password_salt, password_hash,
@@ -532,12 +556,7 @@ class SupabaseSafaraStorage:
                 actualizado_en, cambios_aviso, to_jsonb(a)->'ropa_actuacion' as ropa_actuacion,
                 (to_jsonb(a)->>'importe')::numeric as importe,
                 id + 2 as sheet_col from safara.actuaciones a order by fecha, id""",
-            "Gastos": """select g.id as \"ID\", g.referencia_anual as \"Referencia\", g.fecha as \"Fecha\", u.nombre as \"Usuario\",
-                g.concepto as \"Concepto\", g.importe as \"Importe\", g.fichero as \"Fichero\",
-                g.estado_reembolso as \"Reembolsado\", coalesce(g.enlace_ticket, '') as \"Enlace Ticket\",
-                coalesce(g.drive_file_id, '') as \"Drive File ID\", coalesce(g.mime_type, '') as \"MIME Type\",
-                g.estado_justificante as \"Estado Justificante\"
-                from safara.gastos g join safara.usuarios u on u.id=g.usuario_id order by g.fecha desc, g.id desc""",
+            "Gastos": _CONSULTA_GASTOS + " order by g.fecha desc, g.id desc",
             "Confesionario": """select u.nombre as usuario, c.mensaje, c.creado_en as fecha
                 from safara.confesionario c join safara.usuarios u on u.id=c.usuario_id
                 order by c.creado_en""",

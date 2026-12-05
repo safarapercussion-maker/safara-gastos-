@@ -34,8 +34,10 @@ class CargaFinanzasTests(unittest.TestCase):
         mod = ast.fix_missing_locations(ast.Module(body=[columnas, preparar], type_ignores=[]))
         self.st = Mock(session_state=Estado())
         self.store = Mock()
+        self.es_supabase = False
         sandbox = dict(st=self.st, pd=pd, math=math, usar_almacenamiento_google=lambda: True,
                        obtener_almacenamiento_google=lambda: self.store,
+                       usar_almacenamiento_supabase=lambda storage: self.es_supabase,
                        StorageOperationError=StorageOperationError,
                        SupabaseStorageOperationError=SupabaseStorageOperationError)
         exec(compile(mod, str(CANDIDATA), "exec"), sandbox)
@@ -70,6 +72,25 @@ class CargaFinanzasTests(unittest.TestCase):
             self.store.read_records.side_effect = datos
             self.assertFalse(self.cargar("reintentar"))
             self.assertNotIn("saldo_caja", self.st.session_state)
+
+
+    def test_supabase_carga_caja_y_gastos_juntos_y_reutiliza_la_lectura(self):
+        self.es_supabase = True
+        self.store.leer_caja_y_gastos.return_value = (
+            [{"ID": 3, "Importe": 19.90, "Reembolsado": "ABONADO"}], {"saldo_caja": "200.00"}
+        )
+        self.assertTrue(self.cargar("reintentar"))
+        self.assertEqual(self.st.session_state.saldo_caja, 200)
+        self.assertAlmostEqual(self.st.session_state.gastos["Importe"].sum(), 19.90)
+        self.assertTrue(self.cargar("reintentar"))
+        self.store.leer_caja_y_gastos.assert_called_once_with()
+        self.store.read_records.assert_not_called()
+
+    def test_supabase_no_guarda_una_lectura_financiera_fallida(self):
+        self.es_supabase = True
+        self.store.leer_caja_y_gastos.side_effect = SupabaseStorageOperationError()
+        self.assertFalse(self.cargar("reintentar"))
+        self.assertNotIn("saldo_caja", self.st.session_state)
 
 
 class NavegacionFinanzasTests(unittest.TestCase):

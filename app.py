@@ -1188,6 +1188,21 @@ def programar_aviso_gasto(database, gasto_id):
 
 
 @st.cache_resource(show_spinner=False)
+def obtener_ejecutor_avisos_altas():
+  return ThreadPoolExecutor(max_workers=1, thread_name_prefix="safara-correo-altas")
+
+
+def programar_avisos_altas(database):
+  try:
+    config = CorreoGastosConfig.from_secrets(st.secrets)
+    if config is not None:
+      obtener_ejecutor_avisos_altas().submit(altas_safara.enviar_avisos_altas, database, config)
+  except (AttributeError, TypeError, ValueError, RuntimeError):
+    # La solicitud ya está guardada y se reintentará desde la bandeja de altas.
+    pass
+
+
+@st.cache_resource(show_spinner=False)
 def obtener_ejecutor_mantenimiento_google():
   """Mantiene las copias de consulta fuera del recorrido de la persona usuaria."""
   return ThreadPoolExecutor(max_workers=1, thread_name_prefix="safara-google")
@@ -2864,6 +2879,7 @@ def mostrar_solicitud_alta():
       st.warning("No pudimos registrar la solicitud. Inténtalo más tarde.")
       return
     if resultado == "pendiente":
+      programar_avisos_altas(storage)
       st.session_state["_form_alta_directa"] = version + 1
       st.session_state["_confirmacion_alta_directa"] = True
       st.rerun()
@@ -2959,6 +2975,8 @@ def mostrar_bandeja_altas(actor):
     return
   if not pendientes:
     st.caption("No hay solicitudes pendientes.")
+  if any(fila.get("aviso_admin_estado") in ("PENDIENTE", "ERROR", "ENVIANDO") for fila in pendientes):
+    programar_avisos_altas(storage)
   filas = list(pendientes)
   if aprobacion:
     posicion, aprobada = aprobacion
@@ -2972,6 +2990,8 @@ def mostrar_bandeja_altas(actor):
             f'<p class="safara-alta-correo">{escapar_html(fila["email"])}</p>',
             unsafe_allow_html=True,
         )
+        if fila.get("aviso_admin_estado") == "ERROR":
+          st.caption("Aviso por correo pendiente. Se reintentará automáticamente al consultar esta sección.")
       with accion:
         if aprobacion and fila["id"] == aprobada["id"]:
           st.button("Aprobado", key=f"alta_aprobada_{fila['id']}", disabled=True)

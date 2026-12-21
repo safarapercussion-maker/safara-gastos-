@@ -2831,7 +2831,7 @@ def entregar_enlace_alta(database, config, entrega, revertir_aprobacion=False):
 
 def mostrar_solicitud_alta():
   st.markdown("### Solicitar alta")
-  st.caption("Completa tu ficha. Podrás entrar con tu nombre y contraseña cuando Administración apruebe tu solicitud.")
+  st.caption("Completa tu ficha. Avisaremos a Administración por correo. Podrás entrar con tu nombre y contraseña cuando aprueben tu solicitud.")
   version = st.session_state.get("_form_alta_directa", 0)
   with st.form(f"solicitar_alta_directa_{version}"):
     nombre = st.text_input("Nombre y apellidos", max_chars=80, autocomplete="name")

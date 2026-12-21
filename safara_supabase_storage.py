@@ -14,7 +14,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
-from safara_ensayos import UBICACION_BARA, UBICACION_ZIZUR
+from safara_ensayos import UBICACION_BARA, UBICACION_ZIZUR, ciclo_id_para_lunes
 from safara_security import validar_enlace_maps, verify_invitation_code
 
 
@@ -685,6 +685,15 @@ class SupabaseSafaraStorage:
 
     def guardar_voto(self, encuesta_id: str, ciclo_id: str, usuario: str, respuesta: str) -> None:
         def callback(cursor):
+            if encuesta_id in ("ensayo_proximo", "cena_proxima"):
+                cursor.execute("select pg_advisory_xact_lock(hashtext('safara-weekly-rehearsal-plan'))")
+                cursor.execute(
+                    "select estado from safara.ensayos_planificacion where ciclo_id=%s",
+                    (ciclo_id,),
+                )
+                plan = cursor.fetchone()
+                if plan and plan["estado"] == "PAUSADO":
+                    raise SupabaseStorageOperationError("Esta semana está marcada como pausa de ensayo.")
             cursor.execute(
                 """insert into safara.votos (encuesta_id, ciclo_id, usuario_id, respuesta)
                    select %s, %s, id, %s
@@ -767,39 +776,60 @@ class SupabaseSafaraStorage:
         pausado: bool,
         motivo: str,
         administrador: str,
+        semanas_pausa: int = 1,
     ) -> dict[str, Any] | None:
-        """Cambia una semana abierta; nunca altera un historial ya cerrado."""
+        """Planifica una semana o una pausa consecutiva sin modificar el historial."""
+        semanas = int(semanas_pausa) if pausado else 1
+        if not 1 <= semanas <= 12 or lunes.weekday() != 0 or ciclo_id != ciclo_id_para_lunes(lunes):
+            raise SupabaseStorageOperationError("La planificación semanal no es válida.")
+        if ubicacion not in (UBICACION_BARA, UBICACION_ZIZUR):
+            raise SupabaseStorageOperationError("La ubicación del ensayo no es válida.")
         estado = "PAUSADO" if pausado else "ACTIVO"
         motivo_seguro = str(motivo or "").strip()[:500] if pausado else ""
+        fechas = [lunes + dt.timedelta(weeks=i) for i in range(semanas)]
+        ciclos = [ciclo_id_para_lunes(fecha) for fecha in fechas]
 
         def callback(cursor):
             cursor.execute("select pg_advisory_xact_lock(hashtext('safara-weekly-rehearsal-plan'))")
+            admin = self._administrador_activo(cursor, administrador)
+            if not admin:
+                raise SupabaseStorageOperationError("Solo una persona administradora puede cambiar el plan.")
             cursor.execute(
-                "select 1 from safara.ensayos_historial where ciclo_id=%s",
-                (ciclo_id,),
+                "select 1 from safara.ensayos_historial where ciclo_id=any(%s) limit 1",
+                (ciclos,),
             )
             if cursor.fetchone():
                 return None
-            admin_id = self._user_id(cursor, administrador)
-            cursor.execute(
-                """insert into safara.ensayos_planificacion
-                   (ciclo_id, lunes, ubicacion, estado, motivo_pausa, actualizado_por)
-                   values (%s, %s, %s, %s, %s, %s)
-                   on conflict (ciclo_id) do update set
-                     lunes=excluded.lunes, ubicacion=excluded.ubicacion,
-                     estado=excluded.estado, motivo_pausa=excluded.motivo_pausa,
-                     actualizado_por=excluded.actualizado_por, actualizado_en=now()
-                   returning ciclo_id, lunes, ubicacion, estado, motivo_pausa""",
-                (ciclo_id, lunes, ubicacion, estado, motivo_seguro, admin_id),
-            )
-            cursor.execute(
-                """insert into safara.auditoria (evento, usuario_id, detalle)
-                   values ('plan_ensayo_actualizado', %s, %s)""",
-                (admin_id, f"{ciclo_id}: {estado} - {ubicacion}"),
-            )
-            return cursor.fetchone()
-        result = self._run(callback)
-        return dict(result) if result else None
+            primer_plan = None
+            for indice, (ciclo, fecha) in enumerate(zip(ciclos, fechas)):
+                cursor.execute(
+                    """insert into safara.ensayos_planificacion
+                       (ciclo_id, lunes, ubicacion, estado, motivo_pausa, actualizado_por)
+                       values (%s, %s, %s, %s, %s, %s)
+                       on conflict (ciclo_id) do update set
+                         lunes=excluded.lunes,
+                         ubicacion=case when %s then safara.ensayos_planificacion.ubicacion
+                                        else excluded.ubicacion end,
+                         estado=excluded.estado, motivo_pausa=excluded.motivo_pausa,
+                         actualizado_por=excluded.actualizado_por, actualizado_en=now()
+                       returning ciclo_id, lunes, ubicacion, estado, motivo_pausa""",
+                    (ciclo, fecha, ubicacion, estado, motivo_seguro, admin["id"], indice > 0),
+                )
+                # El resultado pertenece al INSERT ... RETURNING de arriba. Hay que
+                # leerlo antes de ejecutar la auditoría, que no devuelve filas.
+                plan = cursor.fetchone()
+                if not plan:
+                    raise SupabaseStorageOperationError("No se pudo guardar una semana del plan.")
+                if primer_plan is None:
+                    primer_plan = dict(plan)
+                cursor.execute(
+                    """insert into safara.auditoria (evento, usuario_id, detalle)
+                       values ('plan_ensayo_actualizado', %s, %s)""",
+                    (admin["id"], f"{ciclo}: {estado} - {plan['ubicacion']}"),
+                )
+            return primer_plan
+
+        return self._run(callback)
 
     def cerrar_ensayo_semanal(
         self,
@@ -815,6 +845,7 @@ class SupabaseSafaraStorage:
         resultados distintos. Los votos originales no se modifican ni eliminan.
         """
         def callback(cursor):
+            cursor.execute("select pg_advisory_xact_lock(hashtext('safara-weekly-rehearsal-plan'))")
             cursor.execute("select pg_advisory_xact_lock(hashtext('safara-weekly-rehearsal'))")
             cursor.execute(
                 """select ubicacion, estado, motivo_pausa
@@ -1015,6 +1046,10 @@ class SupabaseSafaraStorage:
                        ) a
                        where v.respuesta = 'SI'
                          and v.actualizado_en >= c.activada_en
+                         and (v.encuesta_id <> 'ensayo_proximo' or not exists (
+                           select 1 from safara.ensayos_planificacion plan
+                           where plan.ciclo_id = v.ciclo_id and plan.estado = 'PAUSADO'
+                         ))
                          and (
                            v.encuesta_id = 'ensayo_proximo'
                            or starts_with(v.encuesta_id, 'bolo_')

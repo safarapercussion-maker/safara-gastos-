@@ -167,7 +167,52 @@ class AltasTests(unittest.TestCase):
         self.assertEqual(len(altas_usuario), 1)
         self.assertIn("'usuario'", altas_usuario[0][0])
         self.assertEqual(altas_usuario[0][1][-3], "2000-01-02")
-        self.assertTrue(any("perfil_pendiente=null" in c[0] for c in sentencias))
+        actualizacion = next(c for c in sentencias if "perfil_pendiente=null" in c[0])
+        self.assertIn("aviso_bienvenida=jsonb_build_object('estado','PENDIENTE'", actualizacion[0])
+        self.assertEqual(actualizacion[1], ("admin", "nuevo", "solicitud"))
+
+    def test_bienvenida_se_envia_al_nuevo_safarer_con_el_texto_acordado(self):
+        solicitud = {"id": "solicitud", "email": "socio@example.invalid"}
+        config = Mock(remitente="safarapercussion@gmail.com", contrasena_aplicacion="ficticia")
+        with patch.object(altas, "reservar_aviso_bienvenida", side_effect=[solicitud, None]), \
+             patch.object(altas, "cerrar_aviso_bienvenida") as cerrar, \
+             patch.object(altas.smtplib, "SMTP_SSL") as smtp:
+            altas.enviar_avisos_bienvenida(self.storage, config)
+        envio = smtp.return_value.__enter__.return_value.send_message
+        envio.assert_called_once()
+        msg = envio.call_args.args[0]
+        self.assertEqual(msg["To"], "socio@example.invalid")
+        self.assertEqual(msg["Subject"], "🔥 ¡Tenemos un nuevo Safarer!")
+        self.assertIn("¡Y ojito, que pasamos lista!", msg.get_content())
+        self.assertIn(altas.URL_OFICIAL, msg.get_content())
+        self.assertNotIn("contraseña", msg.get_content())
+        cerrar.assert_called_once()
+        self.assertTrue(cerrar.call_args.args[-1])
+
+    def test_bienvenida_fallida_se_puede_reintentar(self):
+        solicitud = {"id": "solicitud", "email": "socio@example.invalid"}
+        config = Mock(remitente="safarapercussion@gmail.com", contrasena_aplicacion="ficticia")
+        with patch.object(altas, "reservar_aviso_bienvenida", return_value=solicitud) as reservar, \
+             patch.object(altas, "cerrar_aviso_bienvenida") as cerrar, \
+             patch.object(altas.smtplib, "SMTP_SSL", side_effect=OSError("fallo simulado")):
+            altas.enviar_avisos_bienvenida(self.storage, config)
+        reservar.assert_called_once()
+        cerrar.assert_called_once()
+        self.assertFalse(cerrar.call_args.args[-1])
+
+    def test_bienvenida_reserva_solo_altas_activadas_y_correo_actual(self):
+        self.cursor.fetchone.return_value = None
+        self.assertIsNone(altas.reservar_aviso_bienvenida(self.storage, "intento"))
+        sql, params = self.cursor.execute.call_args.args
+        self.assertIn("for update of s skip locked", sql)
+        self.assertIn("u.activo", sql)
+        self.assertIn("s.activado_en is not null", sql)
+        self.assertIn("lower(btrim(u.email))=s.email", sql)
+        self.assertIn("interval '5 minutes'", sql)
+        altas.cerrar_aviso_bienvenida(self.storage, "solicitud", "intento", False)
+        sql, params = self.cursor.execute.call_args.args
+        self.assertIn("aviso_bienvenida->>'intento'", sql)
+        self.assertEqual(params, ("ERROR", "solicitud", "intento"))
 
 
 class AltasInterfazTests(unittest.TestCase):
@@ -207,6 +252,9 @@ class altas_safara:
         return 'activada'
 def invalidar_usuarios_compartidos():
     pass
+def programar_avisos_altas(storage, bienvenida=False):
+    if bienvenida:
+        st.session_state["bienvenida_programada"] = True
 mostrar_bandeja_altas('Administrador ficticio')
 """)
         app.secrets["test"] = True
@@ -218,6 +266,7 @@ mostrar_bandeja_altas('Administrador ficticio')
         self.assertEqual([x.label for x in app.button].count("Aprobar"), 4)
         self.assertTrue(app.button(key="alta_aprobada_2").disabled)
         self.assertIn("Solicitud aprobada", app.success[0].value)
+        self.assertTrue(app.session_state["bienvenida_programada"])
 
     def test_alta_publica_rellena_ficha_y_confirma_pendiente(self):
         app = self.vista("mostrar_solicitud_alta", """

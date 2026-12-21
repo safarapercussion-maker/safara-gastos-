@@ -323,17 +323,17 @@ def crear_aviso_alta(config, solicitud):
     return mensaje
 
 
-def enviar_avisos_altas(database, config):
+def _procesar_avisos_pendientes(database, config, reservar, crear, cerrar):
     """Procesa avisos pendientes; conserva el estado para reintentar fallos."""
     for _ in range(30):
         intento = str(uuid.uuid4())
         try:
-            solicitud = reservar_aviso_alta(database, intento)
+            solicitud = reservar(database, intento)
             if not solicitud:
                 return
             enviado = False
             try:
-                mensaje = crear_aviso_alta(config, solicitud)
+                mensaje = crear(config, solicitud)
                 with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=10,
                                       context=ssl.create_default_context()) as smtp:
                     smtp.login(config.remitente, config.contrasena_aplicacion)
@@ -342,12 +342,85 @@ def enviar_avisos_altas(database, config):
             except (OSError, ValueError, smtplib.SMTPException):
                 logger.warning("Gmail no confirmó el aviso de alta %s", solicitud["id"])
             finally:
-                cerrar_aviso_alta(database, solicitud["id"], intento, enviado)
+                cerrar(database, solicitud["id"], intento, enviado)
             if not enviado:
                 return
         except Exception:
             logger.warning("No se pudo completar un aviso de alta de SAFARA")
             return
+
+
+def enviar_avisos_altas(database, config):
+    _procesar_avisos_pendientes(database, config, reservar_aviso_alta, crear_aviso_alta, cerrar_aviso_alta)
+
+
+def reservar_aviso_bienvenida(database, intento):
+    """Recupera solo cuentas activadas que mantienen el correo original de alta."""
+    def callback(cursor):
+        cursor.execute(
+            """with pendiente as (
+                select s.id from safara.solicitudes_alta s
+                join safara.usuarios u on u.id=(s.aviso_bienvenida->>'usuario_id')::uuid
+                where s.aprobado_en is not null and s.activado_en is not null
+                  and s.aviso_bienvenida is not null and u.activo
+                  and lower(btrim(u.email))=s.email
+                  and (
+                    s.aviso_bienvenida->>'estado'='PENDIENTE'
+                    or (
+                        s.aviso_bienvenida->>'estado' in ('ERROR','ENVIANDO')
+                        and coalesce((s.aviso_bienvenida->>'intento_en')::timestamptz,
+                                     '-infinity'::timestamptz) < now() - interval '5 minutes'
+                    )
+                  )
+                order by s.activado_en,s.id limit 1 for update of s skip locked
+            )
+            update safara.solicitudes_alta s
+            set aviso_bienvenida=s.aviso_bienvenida || jsonb_build_object(
+                'estado','ENVIANDO','intento',%s::text,'intento_en',now())
+            from pendiente where s.id=pendiente.id
+            returning s.id,s.email""",
+            (intento,),
+        )
+        return cursor.fetchone()
+    return database._run(callback)
+
+
+def cerrar_aviso_bienvenida(database, solicitud_id, intento, enviado):
+    def callback(cursor):
+        cursor.execute(
+            """update safara.solicitudes_alta
+               set aviso_bienvenida=(aviso_bienvenida - 'intento') ||
+                   jsonb_build_object('estado',%s::text)
+               where id=%s and aviso_bienvenida->>'intento'=%s""",
+            ("ENVIADO" if enviado else "ERROR", solicitud_id, intento),
+        )
+    database._run(callback)
+
+
+def crear_aviso_bienvenida(config, solicitud):
+    email = solicitud["email"]
+    if not correo_de_alta_valido(email):
+        raise ValueError("Correo inválido para bienvenida")
+    mensaje = EmailMessage()
+    mensaje["From"] = config.remitente
+    mensaje["To"] = email
+    mensaje["Subject"] = "🔥 ¡Tenemos un nuevo Safarer!"
+    mensaje["Message-ID"] = f"<bienvenida-{solicitud['id']}@safarapercussion.com>"
+    mensaje.set_content(
+        "¡Bienvenido a SAFARA PERCUSSION!\n\n"
+        "Ya eres un Safarer más. Tu cuenta está activada y es hora de prender fuego al ritmo.\n\n"
+        "Prepárate para ensayos, bolos, actuaciones épicas y alguna que otra cena… "
+        "¡Y ojito, que pasamos lista! 😜\n\n"
+        f"¡Entra en la app y dale caña!\n{URL_OFICIAL}\n\n"
+        "¡SOMOS FUEGO! 🔥\n"
+    )
+    return mensaje
+
+
+def enviar_avisos_bienvenida(database, config):
+    _procesar_avisos_pendientes(
+        database, config, reservar_aviso_bienvenida, crear_aviso_bienvenida, cerrar_aviso_bienvenida
+    )
 
 
 def credenciales_solicitud_pendiente(database, nombre):
@@ -390,8 +463,10 @@ def aprobar_solicitud_directa(database, solicitud_id, actor):
             return "conflicto"
         cursor.execute(
             """update safara.solicitudes_alta set aprobado_en=now(),aprobado_por=%s,activado_en=now(),
-                perfil_pendiente=null,token_hash=null,caduca_en=null where id=%s""",
-            (admin["id"], solicitud_id),
+                perfil_pendiente=null,token_hash=null,caduca_en=null,
+                aviso_bienvenida=jsonb_build_object('estado','PENDIENTE','usuario_id',%s::text)
+                where id=%s""",
+            (admin["id"], str(nuevo["id"]), solicitud_id),
         )
         cursor.execute(
             "insert into safara.auditoria (evento,usuario_id,detalle) values (%s,%s,%s)",

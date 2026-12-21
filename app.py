@@ -1192,11 +1192,12 @@ def obtener_ejecutor_avisos_altas():
   return ThreadPoolExecutor(max_workers=1, thread_name_prefix="safara-correo-altas")
 
 
-def programar_avisos_altas(database):
+def programar_avisos_altas(database, bienvenida=False):
   try:
     config = CorreoGastosConfig.from_secrets(st.secrets)
     if config is not None:
-      obtener_ejecutor_avisos_altas().submit(altas_safara.enviar_avisos_altas, database, config)
+      enviar = altas_safara.enviar_avisos_bienvenida if bienvenida else altas_safara.enviar_avisos_altas
+      obtener_ejecutor_avisos_altas().submit(enviar, database, config)
   except (AttributeError, TypeError, ValueError, RuntimeError):
     # La solicitud ya está guardada y se reintentará desde la bandeja de altas.
     pass
@@ -2973,6 +2974,7 @@ def mostrar_bandeja_altas(actor):
   except SupabaseStorageOperationError:
     st.warning("No se pudo cargar la lista. Inténtalo más tarde.")
     return
+  programar_avisos_altas(storage, bienvenida=True)
   if not pendientes:
     st.caption("No hay solicitudes pendientes.")
   if any(fila.get("aviso_admin_estado") in ("PENDIENTE", "ERROR", "ENVIANDO") for fila in pendientes):
@@ -2995,7 +2997,7 @@ def mostrar_bandeja_altas(actor):
       with accion:
         if aprobacion and fila["id"] == aprobada["id"]:
           st.button("Aprobado", key=f"alta_aprobada_{fila['id']}", disabled=True)
-          st.success("Solicitud aprobada. La cuenta ya puede acceder." if fila["directa"] else
+          st.success("Solicitud aprobada. La cuenta ya puede acceder. Correo de bienvenida programado." if fila["directa"] else
                      "Solicitud anterior aprobada. Correo de activación enviado.")
           continue
         if st.button("Aprobar", key=f"aprobar_alta_{fila['id']}"):
@@ -3006,6 +3008,7 @@ def mostrar_bandeja_altas(actor):
               estado = "error"
             if estado == "activada":
               invalidar_usuarios_compartidos()
+              programar_avisos_altas(storage, bienvenida=True)
               st.session_state["_alta_aprobada_safara"] = (posicion, fila)
               st.rerun()
             mensaje_error = {

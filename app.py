@@ -78,6 +78,8 @@ from safara_session_persistence import (
 from safara_ensayos import (
     QUORUM_ENSAYO_MINIMO,
     ciclos_que_deben_cerrarse,
+    ciclo_id_para_lunes,
+    aviso_ensayo_extraordinario_reyes,
     informacion_ensayo,
     informacion_ensayo_visible,
     resultado_quorum,
@@ -1711,7 +1713,11 @@ def registrar_voto_backend(encuesta_id, usuario_id, respuesta, ciclo_esperado=No
   if usar_supabase:
     try:
       storage.guardar_voto(str(encuesta_id), str(ciclo_target), str(usuario_id), respuesta)
-    except SupabaseStorageOperationError:
+    except SupabaseStorageOperationError as error:
+      if str(error) == "Esta semana está marcada como pausa de ensayo.":
+        st.session_state.pop("_plan_ensayo_actual_cache", None)
+        st.session_state.pop("_plan_ensayo_proximo_cache", None)
+        return str(error)
       return "No se ha podido guardar tu respuesta. Inténtalo de nuevo."
 
   df = st.session_state.get("votos_historial")
@@ -3477,9 +3483,15 @@ usuario_actual = st.session_state.usuario_autenticado
 # y muestra la pantalla de trabajo sin depender de servicios externos.
 
 def fase_semanal(ahora):
-  ensayo = informacion_ensayo(ahora)
-  visible = informacion_ensayo_visible(ahora)
-  return ensayo["ciclo_id"], ensayo["votacion_abierta"], visible["ciclo_id"]
+  if st.session_state.get("seccion_principal_safara", "Nuestras Movidas") == "Nuestras Movidas":
+    ensayo = resolver_ensayo_actual(ahora)
+    visible = resolver_ensayo_actual(ahora, recordatorio=True)
+  else:
+    ensayo = informacion_ensayo(ahora)
+    visible = informacion_ensayo_visible(ahora)
+  return (ensayo["ciclo_id"], ensayo["votacion_abierta"], visible["ciclo_id"],
+          ensayo.get("pausado", False), visible.get("pausado", False),
+          visible.get("ubicacion_nombre"), visible.get("motivo_pausa", ""))
 
 
 def siguiente_bolo_confirmado(ahora):
@@ -3722,13 +3734,19 @@ if seccion_activa == "Nuestras Movidas":
       )
 
   ahora_semana = datetime.datetime.now(ZoneInfo("Europe/Madrid"))
+  aviso_extraordinario = aviso_ensayo_extraordinario_reyes(ahora_semana)
+  if aviso_extraordinario:
+    st.info(aviso_extraordinario)
   ensayo_info = resolver_ensayo_actual(ahora_semana)
   ensayo_visible = resolver_ensayo_actual(ahora_semana, recordatorio=True)
   url_maps = UBICACIONES_ENSAYO.get(ensayo_visible["ubicacion_nombre"])
   abierta = ensayo_info["votacion_abierta"]
-  mostrar_cena = ensayo_info["ciclo_id"] == ensayo_visible["ciclo_id"]
-  if not ensayo_info["plan_disponible"]:
+  mostrar_cena = (ensayo_info["ciclo_id"] == ensayo_visible["ciclo_id"]
+                  and not ensayo_info["pausado"])
+  if not ensayo_info["plan_disponible"] or not ensayo_visible["plan_disponible"]:
     estado_semana = "La planificación se está actualizando."
+  elif ensayo_visible["pausado"]:
+    estado_semana = ensayo_visible["motivo_pausa"] or "Las encuestas están cerradas por pausa del ensayo."
   elif ensayo_info["pausado"]:
     estado_semana = ensayo_info["motivo_pausa"] or "Las encuestas están cerradas por pausa del ensayo."
   elif not abierta:
@@ -4358,6 +4376,12 @@ if seccion_activa == "Administración":
           "desde esta semana; una pausa no la altera."
       )
       with st.form("form_plan_ensayo_semanal"):
+        viernes_planificado = st.date_input(
+            "Viernes que quieres planificar", value=ensayo_admin["fecha"],
+            min_value=ensayo_admin["fecha"],
+            max_value=ensayo_admin["fecha"] + datetime.timedelta(weeks=12),
+            format="DD/MM/YYYY",
+        )
         opciones_ubicacion = list(UBICACIONES_ENSAYO.keys())
         indice_ubicacion = (
             opciones_ubicacion.index(ensayo_admin["ubicacion_nombre"])
@@ -4367,42 +4391,57 @@ if seccion_activa == "Administración":
             "Ubicación del ensayo", opciones_ubicacion, index=indice_ubicacion
         )
         pausa_planificada = st.checkbox(
-            "Esta semana no hay ensayo", value=bool(ensayo_admin.get("pausado"))
+            "No hay ensayo en la fecha seleccionada", value=bool(ensayo_admin.get("pausado"))
         )
-        motivo_planificado = ""
-        if pausa_planificada:
-          motivo_planificado = st.text_input(
-              "Motivo de la pausa (opcional)",
-              value=str(ensayo_admin.get("motivo_pausa") or ""),
-          )
+        semanas_pausa = st.number_input(
+            "Semanas de pausa consecutivas (incluye la primera)", min_value=1,
+            max_value=12, value=1, step=1,
+            help="Solo se aplica si marcas que no hay ensayo.",
+        )
+        motivo_planificado = st.text_input(
+            "Motivo o aviso de la pausa (opcional)",
+            value=str(ensayo_admin.get("motivo_pausa") or ""),
+            max_chars=500,
+        )
         guardar_plan = st.form_submit_button("GUARDAR PLAN DEL ENSAYO")
-        if st.session_state.pop("_plan_ensayo_guardado", False):
-          st.success("Plan semanal actualizado. La siguiente semana continuará la alternancia correcta.")
+        confirmacion_plan = st.session_state.pop("_plan_ensayo_guardado", None)
+        if confirmacion_plan:
+          st.success(confirmacion_plan)
         if guardar_plan:
           storage_plan = obtener_almacenamiento_google() if usar_almacenamiento_google() else None
-          if not usar_almacenamiento_supabase(storage_plan):
+          if viernes_planificado.weekday() != 4:
+            st.error("Selecciona un viernes para la planificación semanal.")
+          elif not usar_almacenamiento_supabase(storage_plan):
             st.error("No se puede cambiar el plan mientras la base segura no esté disponible.")
           else:
             try:
+              lunes_planificado = viernes_planificado - datetime.timedelta(days=4)
               plan_guardado = storage_plan.actualizar_plan_ensayo(
-                  str(ensayo_admin["ciclo_id"]),
-                  ensayo_admin["lunes"],
+                  ciclo_id_para_lunes(lunes_planificado),
+                  lunes_planificado,
                   ubicacion_planificada,
                   pausa_planificada,
                   motivo_planificado,
                   usuario_actual,
+                  semanas_pausa=int(semanas_pausa),
               )
               if plan_guardado:
                 st.session_state.pop("_historial_ensayos_cache", None)
                 st.session_state.pop("_plan_ensayo_actual_cache", None)
                 st.session_state.pop("_plan_ensayo_proximo_cache", None)
-                registrar_auditoria("plan_ensayo_actualizado", usuario_actual)
-                st.session_state["_plan_ensayo_guardado"] = True
+                invalidar_votos_compartidos()
+                if pausa_planificada:
+                  ultimo_viernes = viernes_planificado + datetime.timedelta(weeks=int(semanas_pausa)-1)
+                  mensaje = (f"Pausa guardada del {viernes_planificado:%d/%m/%Y} "
+                             f"al {ultimo_viernes:%d/%m/%Y}. La alternancia se mantiene.")
+                else:
+                  mensaje = f"Plan del {viernes_planificado:%d/%m/%Y} actualizado."
+                st.session_state["_plan_ensayo_guardado"] = mensaje
                 st.rerun()
               else:
-                st.warning("Ese ensayo ya está cerrado y solo queda disponible en el historial.")
+                st.warning("Alguna semana seleccionada ya está cerrada. El plan no se ha modificado.")
             except SupabaseStorageOperationError:
-              st.error("No se ha podido actualizar el plan del ensayo.")
+              st.error("No se ha podido actualizar el plan del ensayo. Inténtalo de nuevo.")
 
       st.caption(
           "La puntuación se calcula automáticamente con los votos afirmativos: "

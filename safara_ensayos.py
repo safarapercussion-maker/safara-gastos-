@@ -81,6 +81,15 @@ def informacion_ensayo_visible(ahora: dt.datetime | None = None) -> dict[str, An
     return {**informacion_ensayo(apertura), "votacion_abierta": False}
 
 
+def aviso_ensayo_extraordinario_reyes(ahora: dt.datetime | None = None) -> str:
+    """Aviso temporal del posible ensayo previo a la Cabalgata de Reyes."""
+    dia = ahora_madrid(ahora).date()
+    if dt.date(2026, 12, 21) <= dia <= dt.date(2027, 1, 4):
+        return ("Posible ensayo extraordinario el lunes 4 de enero, previo a la "
+                "Cabalgata de Reyes. Hora y lugar pendientes de confirmar. ¡Estad atentos!")
+    return ""
+
+
 def ciclos_que_deben_cerrarse(ahora: dt.datetime | None = None) -> list[dict[str, Any]]:
     """Identifica como máximo la semana actual y la inmediatamente anterior."""
     local = ahora_madrid(ahora)

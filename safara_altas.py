@@ -2,17 +2,21 @@
 
 import hashlib
 import json
+import logging
 import re
 import smtplib
 import ssl
+import uuid
 from email.message import EmailMessage
 from urllib.parse import urlencode
 
+from safara_correo_gastos import DESTINO_SAFARA
 from safara_security import normalize_display_name, normalized_name_key, validate_display_name, validate_email
 from safara_session_persistence import new_session_token, session_token_hash
 
 FORMATO_HUELLA = re.compile(r"[0-9a-f]{64}")
 URL_OFICIAL = "https://safara-gastos.streamlit.app/"
+logger = logging.getLogger(__name__)
 
 
 def _reservar_intento(cursor, ambito, clave, intervalo, maximo):
@@ -247,7 +251,7 @@ def registrar_solicitud_directa(database, nombre, email, perfil):
             return "conflicto"
         cursor.execute(
             """insert into safara.solicitudes_alta (nombre,email,nombre_clave,perfil_pendiente)
-               values (%s,%s,%s,%s::jsonb)
+               values (%s,%s,%s,%s::jsonb || jsonb_build_object('aviso_admin_estado','PENDIENTE'))
                on conflict (email) do update set nombre=excluded.nombre,nombre_clave=excluded.nombre_clave,
                   perfil_pendiente=excluded.perfil_pendiente,token_hash=null,caduca_en=null,
                   creado_en=now()
@@ -260,6 +264,90 @@ def registrar_solicitud_directa(database, nombre, email, perfil):
         return "pendiente" if cursor.fetchone() else "conflicto"
 
     return database._run(callback)
+
+
+def reservar_aviso_alta(database, intento):
+    """Reserva una solicitud vigente, sin mantener una transacción abierta durante SMTP."""
+    def callback(cursor):
+        cursor.execute(
+            """with pendiente as (
+                select id from safara.solicitudes_alta
+                where perfil_pendiente is not null and aprobado_en is null and activado_en is null
+                  and (
+                    coalesce(perfil_pendiente->>'aviso_admin_estado','PENDIENTE') = 'PENDIENTE'
+                    or (
+                        perfil_pendiente->>'aviso_admin_estado' in ('ERROR','ENVIANDO')
+                        and coalesce((perfil_pendiente->>'aviso_admin_intento_en')::timestamptz,
+                                     '-infinity'::timestamptz) < now() - interval '5 minutes'
+                    )
+                  )
+                order by creado_en,id limit 1 for update skip locked
+            )
+            update safara.solicitudes_alta s
+            set perfil_pendiente = s.perfil_pendiente || jsonb_build_object(
+                'aviso_admin_estado','ENVIANDO','aviso_admin_intento',%s::text,
+                'aviso_admin_intento_en',now())
+            from pendiente where s.id=pendiente.id
+            returning s.id,s.nombre,s.perfil_pendiente->>'instrumento' as instrumento""",
+            (intento,),
+        )
+        return cursor.fetchone()
+    return database._run(callback)
+
+
+def cerrar_aviso_alta(database, solicitud_id, intento, enviado):
+    def callback(cursor):
+        cursor.execute(
+            """update safara.solicitudes_alta
+               set perfil_pendiente = (perfil_pendiente - 'aviso_admin_intento') ||
+                   jsonb_build_object('aviso_admin_estado',%s::text)
+               where id=%s and perfil_pendiente->>'aviso_admin_intento'=%s""",
+            ("ENVIADO" if enviado else "ERROR", solicitud_id, intento),
+        )
+    database._run(callback)
+
+
+def crear_aviso_alta(config, solicitud):
+    mensaje = EmailMessage()
+    mensaje["From"] = config.remitente
+    mensaje["To"] = DESTINO_SAFARA
+    mensaje["Subject"] = "SAFARA · Nuevo Safarer pendiente de aprobación"
+    mensaje["Message-ID"] = f"<alta-{solicitud['id']}@safarapercussion.com>"
+    mensaje.set_content(
+        f"Nombre: {solicitud['nombre']}\n"
+        f"Instrumento: {solicitud['instrumento'] or 'Sin especificar'}\n"
+        "Estado: Pendiente de aprobación.\n\n"
+        "Accede a Administración → Safarers para revisar y aprobar su solicitud.\n"
+        f"{URL_OFICIAL}\n"
+    )
+    return mensaje
+
+
+def enviar_avisos_altas(database, config):
+    """Procesa avisos pendientes; conserva el estado para reintentar fallos."""
+    for _ in range(30):
+        intento = str(uuid.uuid4())
+        try:
+            solicitud = reservar_aviso_alta(database, intento)
+            if not solicitud:
+                return
+            enviado = False
+            try:
+                mensaje = crear_aviso_alta(config, solicitud)
+                with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=10,
+                                      context=ssl.create_default_context()) as smtp:
+                    smtp.login(config.remitente, config.contrasena_aplicacion)
+                    smtp.send_message(mensaje)
+                    enviado = True
+            except (OSError, ValueError, smtplib.SMTPException):
+                logger.warning("Gmail no confirmó el aviso de alta %s", solicitud["id"])
+            finally:
+                cerrar_aviso_alta(database, solicitud["id"], intento, enviado)
+            if not enviado:
+                return
+        except Exception:
+            logger.warning("No se pudo completar un aviso de alta de SAFARA")
+            return
 
 
 def credenciales_solicitud_pendiente(database, nombre):
@@ -320,7 +408,10 @@ def listar_solicitudes_para_aprobar(database, actor):
         if not database._administrador_activo(cursor, actor):
             return []
         cursor.execute(
-            """select id,nombre,email,perfil_pendiente is not null as directa
+            """select id,nombre,email,perfil_pendiente is not null as directa,
+                      case when perfil_pendiente is not null then
+                        coalesce(perfil_pendiente->>'aviso_admin_estado','PENDIENTE')
+                      end as aviso_admin_estado
                from safara.solicitudes_alta
                where aprobado_en is null and activado_en is null
                  and (perfil_pendiente is not null or correo_verificado_en is not null)

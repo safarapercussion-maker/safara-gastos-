@@ -96,7 +96,7 @@ class AltasTests(unittest.TestCase):
         self.assertEqual(primera[-1],8)
 
 
-    def test_solicitud_directa_reserva_identidad_y_no_envia_correo(self):
+    def test_solicitud_directa_reserva_identidad_y_deja_aviso_pendiente(self):
         perfil = {"password_hash": "huella", "password_salt": "sal", "fecha": "2000-01-02"}
         self.cursor.fetchone.side_effect = [{"intentos": 1}, None, {"id": "solicitud"}]
         with patch.object(altas, "enviar_enlace_alta") as correo:
@@ -105,7 +105,50 @@ class AltasTests(unittest.TestCase):
         correo.assert_not_called()
         sql, params = self.cursor.execute.call_args.args
         self.assertIn("perfil_pendiente", sql)
+        self.assertIn("'aviso_admin_estado','PENDIENTE'", sql)
         self.assertEqual(params[:3], ("Socio Ficticio", "socio@example.invalid", "socio ficticio"))
+
+    def test_aviso_alta_se_envia_una_vez_al_buzon_de_safara(self):
+        solicitud = {"id": "solicitud", "nombre": "Socio Ficticio", "instrumento": "Caja"}
+        config = Mock(remitente="safarapercussion@gmail.com", contrasena_aplicacion="ficticia")
+        with patch.object(altas, "reservar_aviso_alta", side_effect=[solicitud, None]), \
+             patch.object(altas, "cerrar_aviso_alta") as cerrar, \
+             patch.object(altas.smtplib, "SMTP_SSL") as smtp:
+            altas.enviar_avisos_altas(self.storage, config)
+        envio = smtp.return_value.__enter__.return_value.send_message
+        envio.assert_called_once()
+        msg = envio.call_args.args[0]
+        self.assertEqual(msg["To"], "safarapercussion@gmail.com")
+        self.assertIn("Socio Ficticio", msg.get_content())
+        self.assertIn("Caja", msg.get_content())
+        self.assertIn(altas.URL_OFICIAL, msg.get_content())
+        self.assertNotIn("contraseña", msg.get_content())
+        cerrar.assert_called_once()
+        self.assertTrue(cerrar.call_args.args[-1])
+
+    def test_aviso_fallido_conserva_estado_y_no_bloquea_altas(self):
+        solicitud = {"id": "solicitud", "nombre": "Socio Ficticio", "instrumento": "Caja"}
+        config = Mock(remitente="safarapercussion@gmail.com", contrasena_aplicacion="ficticia")
+        with patch.object(altas, "reservar_aviso_alta", return_value=solicitud) as reservar, \
+             patch.object(altas, "cerrar_aviso_alta") as cerrar, \
+             patch.object(altas.smtplib, "SMTP_SSL", side_effect=OSError("fallo simulado")):
+            altas.enviar_avisos_altas(self.storage, config)
+        reservar.assert_called_once()
+        cerrar.assert_called_once()
+        self.assertFalse(cerrar.call_args.args[-1])
+
+    def test_aviso_reserva_atomicamente_y_reintenta_solo_si_caduca(self):
+        self.cursor.fetchone.return_value = None
+        self.assertIsNone(altas.reservar_aviso_alta(self.storage, "intento"))
+        sql, params = self.cursor.execute.call_args.args
+        self.assertIn("for update skip locked", sql)
+        self.assertIn("interval '5 minutes'", sql)
+        self.assertIn("aprobado_en is null", sql)
+        self.assertEqual(params, ("intento",))
+        altas.cerrar_aviso_alta(self.storage, "solicitud", "intento", False)
+        sql, params = self.cursor.execute.call_args.args
+        self.assertIn("aviso_admin_intento", sql)
+        self.assertEqual(params, ("ERROR", "solicitud", "intento"))
 
     def test_aprobacion_directa_requiere_admin_y_crea_usuario_una_vez(self):
         self.storage._administrador_activo.return_value = None
@@ -189,6 +232,8 @@ class altas_safara:
         assert perfil['fecha'] == '1998-06-15'
         assert perfil['password_hash'] != 'Ficticia123456'
         return 'pendiente'
+def programar_avisos_altas(storage):
+    st.session_state["aviso_programado"] = True
 mostrar_solicitud_alta()
 """).run()
         self.assertFalse(app.exception)
@@ -203,6 +248,7 @@ mostrar_solicitud_alta()
         self.assertFalse(app.exception)
         self.assertIn("Pendiente de aprobación", app.success[0].value)
         self.assertFalse(app.text_input[3].value)
+        self.assertTrue(app.session_state["aviso_programado"])
 
     def test_pendiente_solo_avisa_con_contrasena_correcta_y_no_abre_sesion(self):
         fuente = (Path(__file__).resolve().parents[1] / "app.py").read_text(encoding="utf-8")

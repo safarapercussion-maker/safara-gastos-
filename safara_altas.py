@@ -356,6 +356,8 @@ def enviar_avisos_altas(database, config):
 
 def reservar_aviso_bienvenida(database, intento):
     """Recupera solo cuentas activadas que mantienen el correo original de alta."""
+    token = new_session_token()
+    huella = session_token_hash(token)
     def callback(cursor):
         cursor.execute(
             """with pendiente as (
@@ -378,10 +380,20 @@ def reservar_aviso_bienvenida(database, intento):
             set aviso_bienvenida=s.aviso_bienvenida || jsonb_build_object(
                 'estado','ENVIANDO','intento',%s::text,'intento_en',now())
             from pendiente where s.id=pendiente.id
-            returning s.id,s.email""",
+            returning s.id,s.email,s.aviso_bienvenida->>'usuario_id' as usuario_id""",
             (intento,),
         )
-        return cursor.fetchone()
+        fila = cursor.fetchone()
+        if fila and fila.get('usuario_id'):
+            cursor.execute("""insert into safara.enlaces_seguridad (usuario_id, finalidad, email, token_hash, caduca_en)
+                select %s::uuid,'verificar',%s,%s,now()+interval '15 minutes'
+                where not exists(select 1 from safara.correos_seguridad where usuario_id=%s::uuid and email=%s)
+                on conflict(usuario_id,finalidad) do update set email=excluded.email,
+                token_hash=excluded.token_hash,caduca_en=excluded.caduca_en returning usuario_id""",
+                (fila['usuario_id'],fila['email'],huella,fila['usuario_id'],fila['email']))
+            if cursor.fetchone():
+                fila['verificacion_token'] = token
+        return fila
     return database._run(callback)
 
 
@@ -406,12 +418,17 @@ def crear_aviso_bienvenida(config, solicitud):
     mensaje["To"] = email
     mensaje["Subject"] = "🔥 ¡Tenemos un nuevo Safarer!"
     mensaje["Message-ID"] = f"<bienvenida-{solicitud['id']}@safarapercussion.com>"
+    token = solicitud.get("verificacion_token")
+    enlace = ("Verifica tu correo para recibir avisos y recuperar el acceso "
+              "desde este enlace (válido durante 15 minutos):\n" + URL_OFICIAL + "?" +
+              urlencode({"safara_verificar_seguridad": token}) + "\n\n" if token else "")
     mensaje.set_content(
         "¡Bienvenido a SAFARA PERCUSSION!\n\n"
         "Ya eres un Safarer más. Tu cuenta está activada y es hora de prender fuego al ritmo.\n\n"
         "Prepárate para ensayos, bolos, actuaciones épicas y alguna que otra cena… "
         "¡Y ojito, que pasamos lista! 😜\n\n"
         f"¡Entra en la app y dale caña!\n{URL_OFICIAL}\n\n"
+        f"{enlace}"
         "¡SOMOS FUEGO! 🔥\n"
     )
     return mensaje

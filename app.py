@@ -68,7 +68,8 @@ from safara_altas import (
     activar_alta, aprobar_alta, cancelar_envio, correo_de_alta_valido, enviar_enlace_alta,
     reservar_acceso, solicitud_para_activar, verificar_correo,
 )
-from safara_poll_display import agrupar_por_instrumento
+from safara_poll_display import agrupar_por_instrumento, nombres_visibles
+import safara_operativa as operativa
 from safara_production import conexion_de_produccion_valida
 from safara_session_persistence import (
     SESSION_BRIDGE_JS,
@@ -1206,6 +1207,22 @@ def programar_avisos_altas(database, bienvenida=False):
 
 
 @st.cache_resource(show_spinner=False)
+def obtener_gestor_avisos_operativos():
+  return operativa.GestorAvisos()
+
+
+def programar_avisos_operativos(forzar=False):
+  """Los avisos se gestionan fuera del hilo de la interfaz, incluso al abrir la app."""
+  try:
+    config = CorreoGastosConfig.from_secrets(st.secrets)
+    database = almacenamiento_sesiones_navegador()
+    if config is not None and database is not None:
+      obtener_gestor_avisos_operativos().programar(database, config, forzar=forzar)
+  except (AttributeError, TypeError, ValueError, RuntimeError):
+    pass
+
+
+@st.cache_resource(show_spinner=False)
 def obtener_ejecutor_mantenimiento_google():
   """Mantiene las copias de consulta fuera del recorrido de la persona usuaria."""
   return ThreadPoolExecutor(max_workers=1, thread_name_prefix="safara-google")
@@ -1439,6 +1456,8 @@ def ciclos_semanales_de_voto():
 def ciclo_de_encuesta(encuesta_id):
   if str(encuesta_id).startswith("bolo_"):
     return "BOLO_PERMANENTE"
+  if str(encuesta_id).startswith("extra_"):
+    return "EXTRAORDINARIO"
   ciclo_ensayo, ciclo_cena = ciclos_semanales_de_voto()
   return ciclo_ensayo if encuesta_id == "ensayo_proximo" else ciclo_cena
 
@@ -1714,10 +1733,17 @@ def registrar_voto_backend(encuesta_id, usuario_id, respuesta, ciclo_esperado=No
     try:
       storage.guardar_voto(str(encuesta_id), str(ciclo_target), str(usuario_id), respuesta)
     except SupabaseStorageOperationError as error:
-      if str(error) == "Esta semana está marcada como pausa de ensayo.":
+      mensaje_seguro = str(error)
+      if mensaje_seguro == "Esta semana está marcada como pausa de ensayo.":
         st.session_state.pop("_plan_ensayo_actual_cache", None)
         st.session_state.pop("_plan_ensayo_proximo_cache", None)
-        return str(error)
+      if mensaje_seguro in (
+          "Esta semana está marcada como pausa de ensayo.", "Esta votación está cerrada.",
+          "Tu asistencia está confirmada. Contacta con Administración si necesitas darte de baja.",
+          "Administración ha registrado tu baja de esta actuación.", "Esta actuación no está disponible.",
+          "La encuesta extraordinaria no está abierta.",
+      ):
+        return mensaje_seguro
       return "No se ha podido guardar tu respuesta. Inténtalo de nuevo."
 
   df = st.session_state.get("votos_historial")
@@ -1750,6 +1776,9 @@ def registrar_voto_backend(encuesta_id, usuario_id, respuesta, ciclo_esperado=No
     st.session_state.votos_historial = votos_anteriores
     return "No se ha podido guardar tu respuesta. Inténtalo de nuevo."
   invalidar_votos_compartidos()
+  if str(encuesta_id).startswith("bolo_"):
+    cargar_bolos_compartidos.clear()
+    programar_avisos_operativos(forzar=True)
   registrar_voto_en_sheets_cloud(encuesta_id, usuario_id, respuesta)
   registrar_auditoria("voto_actualizado", usuario_id, encuesta_id)
   actualizar_informes_y_copias_en_segundo_plano()
@@ -1759,6 +1788,7 @@ def registrar_voto_backend(encuesta_id, usuario_id, respuesta, ciclo_esperado=No
 def procesar_voto_encuesta(encuesta_id, usuario_id, clave, respuesta, ciclo_esperado):
   if st.session_state.get("usuario_autenticado") != usuario_id:
     return
+  st.session_state.pop(f"_confirmar_bolo_{clave}", None)
   error = registrar_voto_backend(encuesta_id, usuario_id, respuesta, ciclo_esperado)
   st.session_state[f"_resultado_voto_{clave}"] = (
       (error, True) if error else ("Respuesta guardada.", False)
@@ -1798,8 +1828,9 @@ def mostrar_confirmados_por_instrumento(confirmados):
       confirmados, st.session_state.usuarios_registrados
   )
   elementos = []
+  alias = nombres_visibles(st.session_state.usuarios_registrados)
   for instrumento, personas in grupos.items():
-    nombres = ", ".join(escapar_html(persona) for persona in personas)
+    nombres = ", ".join(escapar_html(alias.get(persona, str(persona).split()[0])) for persona in personas)
     clase = "instrument-item" if personas else "instrument-item instrument-item-empty"
     elementos.append(
         f'<span class="{clase}"><strong>{escapar_html(instrumento)}</strong> '
@@ -1822,24 +1853,41 @@ def render_control_encuesta_en_vivo(encuesta_id, usuario_id, clave):
   respuesta_visual = respuesta_actual if respuesta_actual in {"SI", "NO"} else ""
   mensaje, hubo_error = resultado or ("", False)
   ciclo_visible = ciclo_de_encuesta(encuesta_id)
+  es_bolo = str(encuesta_id).startswith("bolo_")
+  bloqueado = es_bolo and respuesta_actual in {"SI", "BAJA_ADMIN"}
   with st.container(key=f"vote_control_{clave}"):
     voto_si, voto_no = st.columns(2)
-    voto_si.button(
-        "A tope, se le da",
-        key=f"vote_positive_{clave}",
-        type="secondary",
-        use_container_width=False,
-        on_click=procesar_voto_encuesta,
-        args=(encuesta_id, usuario_id, clave, "SI", ciclo_visible),
-    )
+    if es_bolo:
+      voto_si.button(
+          "A tope, se le da", key=f"vote_positive_{clave}", type="secondary",
+          use_container_width=False, disabled=bloqueado,
+          on_click=lambda: st.session_state.update({f"_confirmar_bolo_{clave}": True}),
+      )
+    else:
+      voto_si.button(
+          "A tope, se le da", key=f"vote_positive_{clave}", type="secondary",
+          use_container_width=False, on_click=procesar_voto_encuesta,
+          args=(encuesta_id, usuario_id, clave, "SI", ciclo_visible),
+      )
     voto_no.button(
         "No puedo, tengo lío",
         key=f"vote_negative_{clave}",
-        type="secondary",
+        type="secondary", disabled=bloqueado,
         use_container_width=False,
         on_click=procesar_voto_encuesta,
         args=(encuesta_id, usuario_id, clave, "NO", ciclo_visible),
     )
+    if bloqueado:
+      st.session_state.pop(f"_confirmar_bolo_{clave}", None)
+      st.caption("Asistencia confirmada. Si no puedes acudir, contacta con Administración."
+                 if respuesta_actual == "SI" else "Administración ha registrado tu baja.")
+    elif es_bolo and st.session_state.get(f"_confirmar_bolo_{clave}"):
+      st.info(operativa.COMPROMISO)
+      c_si,c_no = st.columns(2)
+      c_si.button("Confirmar asistencia", key=f"confirmacion_definitiva_{clave}",
+                  on_click=procesar_voto_encuesta, args=(encuesta_id,usuario_id,clave,"SI",ciclo_visible))
+      c_no.button("Volver", key=f"cancelar_confirmacion_{clave}",
+                  on_click=lambda: st.session_state.pop(f"_confirmar_bolo_{clave}",None))
     st.markdown(
         f'<p class="safara-vote-feedback" role="status" '
         f'data-safara-vote="{respuesta_visual}" data-error="{str(hubo_error).lower()}">'
@@ -1854,6 +1902,9 @@ def render_control_encuesta_en_vivo(encuesta_id, usuario_id, clave):
     st.caption(f"🟢 {confirmados} Safarers confirmados para cena")
   elif str(encuesta_id).startswith("bolo_"):
     st.caption(f"🟢 {confirmados} Safarers confirmados para este bolo")
+    mostrar_confirmados_por_instrumento(personas)
+  elif str(encuesta_id).startswith("extra_"):
+    st.caption(f"🟢 {confirmados} Safarers confirmados para este ensayo extraordinario")
     mostrar_confirmados_por_instrumento(personas)
   else:
     instrumentos = agrupar_por_instrumento(personas, st.session_state.usuarios_registrados)
@@ -2257,6 +2308,11 @@ def render_lanzador_bolo_prioritario(usuario):
     b_mapa = st.text_input("Enlace de Google Maps (opcional)", max_chars=2048)
     b_importe = st.number_input("Importe de la actuación (€)", min_value=0.0, max_value=9999999999.99,
                                value=None, step=0.01, format="%.2f", placeholder="Opcional")
+    b_duracion = st.number_input("Duración acordada (minutos, opcional)", min_value=1, max_value=1440,
+                                 value=None, step=1)
+    b_encuentro = st.text_input("Punto de encuentro (opcional)", max_chars=300)
+    b_recordatorio = st.number_input("Recordatorio antes del bolo (minutos, opcional)", min_value=0,
+                                     max_value=10080, value=None, step=15)
     b_est = st.selectbox(
         "Estado inicial", ["CONFIRMADA", "EVALUACION", "STANDBY"]
     )
@@ -2294,7 +2350,8 @@ def render_lanzador_bolo_prioritario(usuario):
           nueva_actuacion = storage.crear_actuacion({
               "titulo": b_tit, "fecha": b_fec, "hora": b_hor,
               "lugar": b_lug, "estado": b_est, "enlace_maps": mapa,
-              "importe": b_importe,
+              "importe": b_importe,"duracion_minutos": b_duracion,
+              "punto_encuentro": b_encuentro,"recordatorio_minutos": b_recordatorio,
           }, usuario)
         except SupabaseStorageOperationError:
           nueva_actuacion = None
@@ -2305,6 +2362,7 @@ def render_lanzador_bolo_prioritario(usuario):
           cargar_bolos_compartidos.clear()
           registrar_auditoria("actuacion_creada", usuario, b_tit)
           st.session_state["_confirmacion_bolo_publicado"] = True
+          programar_avisos_operativos(forzar=True)
           st.rerun()
         return
 
@@ -2395,6 +2453,8 @@ def cargar_usuarios_seguro():
           "fnac": str(record["fnac"]),
           "instrumento": str(record["instrumento"]),
           "rgpd": bool(record["rgpd"]),
+          "usuario_uuid": str(record.get("usuario_uuid") or ""),
+          "correo_verificado": record.get("correo_verificado") is True,
         }
       claves_usuarios.add(clave_nombre)
     return usuarios
@@ -2659,14 +2719,17 @@ def mostrar_perfil_personal(nombre):
     if storage is None or not token or not datos.get("password_hash"):
       st.info("Vuelve a iniciar sesión para gestionar la seguridad de tu cuenta.")
       return
-    if st.button("Verificar mi correo para recuperar el acceso"):
+    if datos.get("correo_verificado"):
+      st.success("Correo verificado. Recuperación y avisos de calendario habilitados.")
+    if not datos.get("correo_verificado") and st.button("Verificar mi correo para recuperar el acceso"):
       config = CorreoGastosConfig.from_secrets(st.secrets)
       try:
         entrega = preparar_enlace(storage, datos.get("email"), nombre=nombre, sesion=token) if config else None
       except SupabaseStorageOperationError:
         entrega = None
-      if entrega and enviar_enlace(config, entrega):
-        st.success("Revisa tu correo y abre el enlace en los próximos 15 minutos.")
+      if entrega:
+        obtener_ejecutor_correo_gastos().submit(enviar_enlace, config, entrega)
+        st.success("Aviso de verificación programado. Revisa tu correo y abre el enlace en los próximos 15 minutos.")
       else:
         st.warning("No se pudo enviar el enlace. Comprueba el correo de tu perfil o inténtalo más tarde.")
     with st.form("perfil_cambio_clave", clear_on_submit=True):
@@ -3087,8 +3150,11 @@ def mostrar_enlace_seguridad():
   if resultado is None:
     mensaje = "Este enlace ha caducado o ya se ha utilizado. Solicita uno nuevo."
   elif finalidad == "verificar":
+    invalidar_usuarios_compartidos()
+    st.session_state.pop("usuarios_registrados", None)
     registrar_auditoria("correo_seguridad_verificado", resultado["nombre"])
-    mensaje = "Correo verificado. Ya puedes usarlo para recuperar el acceso."
+    programar_avisos_operativos(forzar=True)
+    mensaje = "Correo verificado. Ya puedes recuperar el acceso y recibir avisos y calendarios."
   else:
     invalidar_usuarios_compartidos()
     st.session_state.pop("usuarios_registrados", None)
@@ -3103,6 +3169,7 @@ def mostrar_enlace_seguridad():
 
 
 mostrar_enlace_seguridad()
+programar_avisos_operativos()
 
 # ==============================================================================
 if not st.session_state.usuario_autenticado:
@@ -3516,15 +3583,14 @@ def siguiente_bolo_confirmado(ahora):
     candidatos.append((fecha, hora, bolo))
   for fecha, hora, bolo in sorted(candidatos, key=lambda item: (item[0], item[1])):
     if str(bolo.get("estado", "")).upper() != "CONFIRMADA":
-      votos = obtener_todos_votos_encuesta(f"bolo_{bolo['id']}")
-      if votos.empty or int(votos["respuesta"].eq("SI").sum()) < QUORUM_BOLO_MINIMO:
-        continue
+      continue
     return fecha, hora, bolo
   return None
 
 
 @st.fragment(run_every="15s")
 def mostrar_recordatorio_superior():
+  programar_avisos_operativos()
   ahora = datetime.datetime.now(ZoneInfo("Europe/Madrid"))
   fase = fase_semanal(ahora)
   if fase != st.session_state.get("_fase_semanal_dibujada"):
@@ -3533,7 +3599,11 @@ def mostrar_recordatorio_superior():
       st.rerun()
     st.session_state["_fase_semanal_dibujada"] = fase
   if supabase_storage_enabled(st.secrets):
-    st.session_state.actuaciones = cargar_bolos_compartidos()
+    anteriores = st.session_state.get("actuaciones", [])
+    actuales = cargar_bolos_compartidos()
+    st.session_state.actuaciones = actuales
+    if st.session_state.get("seccion_principal_safara") == "Agenda & Bolos" and anteriores != actuales:
+      st.rerun()
   elif "actuaciones" not in st.session_state:
     st.session_state.actuaciones = cargar_actuaciones_desde_fuentes()
   siguiente = siguiente_bolo_confirmado(ahora)
@@ -3708,6 +3778,158 @@ seccion_activa = st.radio(
     key="seccion_principal_safara",
 )
 
+
+@st.cache_data(ttl=15, show_spinner=False)
+def cargar_extraordinarios(_storage):
+  return operativa.listar_extraordinarios(_storage)
+
+
+def mostrar_ensayos_extraordinarios(usuario, ahora):
+  storage = almacenamiento_sesiones_navegador()
+  if storage is None:
+    return
+  try:
+    eventos = cargar_extraordinarios(storage)
+  except SupabaseStorageOperationError:
+    st.caption("Los avisos extraordinarios se están actualizando.")
+    return
+  for evento in eventos:
+    if not evento["publicar"]:
+      if evento["aviso"]:
+        st.info(evento["aviso"])
+      continue
+    st.markdown(f"#### {escapar_html(evento['titulo'])}")
+    st.caption(f"{evento['fecha']:%d/%m/%Y} · {evento['hora']:%H:%M} · {evento['lugar']}")
+    if evento["aviso"]:
+      st.info(evento["aviso"])
+    if evento["apertura"] <= ahora < evento["cierre"]:
+      render_control_encuesta_en_vivo(f"extra_{evento['id']}", usuario, f"extraordinario_{evento['id']}")
+    elif ahora < evento["apertura"]:
+      st.caption(f"Votación desde el {evento['apertura'].astimezone(ZoneInfo('Europe/Madrid')):%d/%m a las %H:%M}.")
+    else:
+      st.caption("Votación cerrada.")
+
+
+def gestionar_extraordinarios(usuario):
+  st.subheader("Ensayos extraordinarios")
+  storage = almacenamiento_sesiones_navegador()
+  if storage is None:
+    st.warning("La conexión segura no está disponible.")
+    return
+  try:
+    eventos = {e["id"]: e for e in operativa.listar_extraordinarios(storage, True)}
+  except SupabaseStorageOperationError:
+    st.warning("No se pudieron consultar los ensayos extraordinarios.")
+    return
+  id_evento = st.selectbox("Ensayo extraordinario", [None, *eventos], format_func=lambda i:
+      "Nuevo ensayo extraordinario" if i is None else f"{eventos[i]['fecha']:%d/%m/%Y} · {eventos[i]['titulo']}")
+  evento = eventos.get(id_evento, {})
+  zona = ZoneInfo("Europe/Madrid")
+  ahora = datetime.datetime.now(zona)
+  fecha_base = evento.get("fecha") or ahora.date()
+  hora_base = evento.get("hora") or datetime.time(19,30)
+  apertura_base = evento.get("apertura") or ahora
+  cierre_base = evento.get("cierre") or datetime.datetime.combine(fecha_base, hora_base, tzinfo=zona)
+  with st.form(f"plan_extraordinario_{id_evento}"):
+    titulo = st.text_input("Título", evento.get("titulo", "Ensayo extraordinario"), max_chars=150)
+    fecha = st.date_input("Fecha", fecha_base)
+    hora = st.time_input("Hora", hora_base)
+    lugar = st.text_input("Lugar", evento.get("lugar") or "", max_chars=200)
+    aviso = st.text_area("Aviso para los Safarers", evento.get("aviso") or "", max_chars=500)
+    publicar = st.checkbox("Publicar encuesta", value=bool(evento.get("publicar")))
+    st.caption("Completa hora, lugar y fechas de votación al confirmar el ensayo.")
+    abrir_fecha = st.date_input("Fecha de apertura", apertura_base.astimezone(zona).date())
+    abrir_hora = st.time_input("Hora de apertura", apertura_base.astimezone(zona).time())
+    cerrar_fecha = st.date_input("Fecha de cierre", cierre_base.astimezone(zona).date())
+    cerrar_hora = st.time_input("Hora de cierre", cierre_base.astimezone(zona).time())
+    avisar = st.checkbox("Avisar por correo al abrir la encuesta", value=evento.get("avisar", True))
+    guardar = st.form_submit_button("GUARDAR ENSAYO EXTRAORDINARIO")
+    if guardar:
+      datos = dict(titulo=titulo, fecha=fecha, hora=hora if publicar else None, lugar=lugar,
+          apertura=datetime.datetime.combine(abrir_fecha, abrir_hora, tzinfo=zona) if publicar else None,
+          cierre=datetime.datetime.combine(cerrar_fecha, cerrar_hora, tzinfo=zona) if publicar else None,
+          aviso=aviso, publicar=publicar, avisar=avisar)
+      try:
+        resultado = operativa.guardar_extraordinario(storage, usuario, datos, id_evento)
+      except SupabaseStorageOperationError:
+        resultado = "error"
+      if resultado == "guardado":
+        cargar_extraordinarios.clear()
+        programar_avisos_operativos(forzar=True)
+        st.success("Ensayo extraordinario guardado.")
+      else:
+        st.error("No se pudo guardar. Revisa las fechas, el horario, el lugar y los permisos.")
+
+
+def gestionar_contrato_y_participantes(actuacion, usuario):
+  storage = almacenamiento_sesiones_navegador()
+  if storage is None:
+    return
+  bid = actuacion["id"]
+  st.markdown("#### Contrato de la actuación")
+  estado_actual = actuacion.get("contrato_estado") or "PENDIENTE"
+  with st.form(f"contrato_bolo_{bid}"):
+    estado = st.selectbox("Estado del contrato", ["PENDIENTE", "FIRMADO"], index=int(estado_actual == "FIRMADO"))
+    documento = st.file_uploader("Contrato PDF privado (opcional, máximo 5 MB)", type=["pdf"])
+    guardar = st.form_submit_button("GUARDAR CONTRATO")
+    if guardar:
+      try:
+        resultado = operativa.guardar_contrato(storage, bid, estado, usuario,
+            (documento.name, documento.getvalue()) if documento else None)
+      except SupabaseStorageOperationError:
+        resultado = "error"
+      if resultado == "guardado":
+        cargar_bolos_compartidos.clear()
+        actuacion["contrato_estado"] = estado
+        programar_avisos_operativos(forzar=True)
+        st.success("Contrato guardado.")
+      else:
+        st.error("No se pudo guardar el contrato. Comprueba el PDF y los permisos.")
+  if st.toggle("Consultar contrato e historial", key=f"historial_contrato_{bid}"):
+    try:
+      documento = operativa.leer_contrato_privado(storage, bid, usuario)
+      if documento:
+        st.download_button("Descargar contrato privado", bytes(documento["contenido"]),
+            file_name=documento["fichero"], mime="application/pdf", key=f"descargar_contrato_{bid}")
+      for h in operativa.historial_contrato(storage, bid, usuario):
+        st.caption(f"{h['realizado_en']:%d/%m/%Y %H:%M} · {h['anterior']} → {h['nuevo']} · {h['administrador']}")
+    except SupabaseStorageOperationError:
+      st.warning("No se pudo consultar el contrato.")
+  if st.toggle("Gestionar bajas de participantes", key=f"bajas_bolo_{bid}"):
+    try:
+      participantes = operativa.listar_participantes(storage, bid, usuario)
+    except SupabaseStorageOperationError:
+      st.warning("No se pudieron consultar los participantes.")
+      return
+    activos = {p["uid"]: p for p in participantes if not p["realizada_en"]}
+    for p in participantes:
+      if p["realizada_en"]:
+        st.caption(f"{p['nombre']} · Baja {p['realizada_en']:%d/%m/%Y} · {p['motivo']}")
+    if not activos:
+      st.caption("No hay asistentes confirmados disponibles para dar de baja.")
+      return
+    with st.form(f"baja_bolo_{bid}"):
+      uid = st.selectbox("Safarer", list(activos), format_func=lambda i: activos[i]["nombre"])
+      motivo = st.text_input("Motivo de la baja", max_chars=500)
+      confirmacion = st.checkbox("Confirmo la baja de este participante")
+      guardar = st.form_submit_button("REGISTRAR BAJA")
+      if guardar:
+        if not (confirmacion and motivo.strip()):
+          st.error("Indica el motivo y confirma la baja.")
+        else:
+          try:
+            ok = operativa.dar_baja_participante(storage, bid, uid, motivo, usuario)
+          except SupabaseStorageOperationError:
+            ok = False
+          if ok:
+            invalidar_votos_compartidos()
+            cargar_bolos_compartidos.clear()
+            programar_avisos_operativos(forzar=True)
+            st.success("Baja registrada. Se conserva el voto original.")
+          else:
+            st.error("No se pudo registrar la baja.")
+
+
 # --- PESTAÑA 1: NUESTRAS MOVIDAS ---
 if seccion_activa == "Nuestras Movidas":
   cumpleaneros_hoy = []
@@ -3734,9 +3956,9 @@ if seccion_activa == "Nuestras Movidas":
       )
 
   ahora_semana = datetime.datetime.now(ZoneInfo("Europe/Madrid"))
-  aviso_extraordinario = aviso_ensayo_extraordinario_reyes(ahora_semana)
-  if aviso_extraordinario:
-    st.info(aviso_extraordinario)
+  mostrar_ensayos_extraordinarios(usuario_actual, ahora_semana)
+  if not st.session_state.usuarios_registrados.get(usuario_actual, {}).get("correo_verificado"):
+    st.caption("Verifica tu correo en Mi perfil para recibir invitaciones al calendario, avisos y recuperar el acceso.")
   ensayo_info = resolver_ensayo_actual(ahora_semana)
   ensayo_visible = resolver_ensayo_actual(ahora_semana, recordatorio=True)
   url_maps = UBICACIONES_ENSAYO.get(ensayo_visible["ubicacion_nombre"])
@@ -3952,18 +4174,15 @@ if seccion_activa == "Agenda & Bolos":
       )
       num_conf = len(confirmados_bolo)
 
-      quorum_alcanzado = num_conf >= QUORUM_BOLO_MINIMO
       estado_ev_raw = str(ev.get("estado", "")).upper()
       es_anulada = estado_ev_raw == "ANULADA"
       es_confirmada_oficial = estado_ev_raw == "CONFIRMADA"
-      es_bolo_confirmado = (
-          es_confirmada_oficial or quorum_alcanzado
-      ) and not es_anulada
+      es_bolo_confirmado = es_confirmada_oficial and not es_anulada
 
       if es_anulada:
         estado_badge, color_badge = "Anulada", "#ff9e96"
       elif es_bolo_confirmado:
-        estado_badge = "Confirmada" if es_confirmada_oficial else "Confirmada por quórum"
+        estado_badge = "Confirmada"
         color_badge = "#9bdfab"
       elif estado_ev_raw == "STANDBY":
         estado_badge, color_badge = f"Standby · {num_conf} confirmaciones", "#eabe7f"
@@ -4004,11 +4223,16 @@ if seccion_activa == "Agenda & Bolos":
           f'<p class="safara-bolo-meta">Actualizado · {escapar_html(ev["cambios_aviso"])}</p>'
           if ev.get("cambios_aviso") and not es_anulada else ""
       )
+      firmado = ev.get("contrato_estado") == "FIRMADO"
+      contrato_html = (f'<p class="safara-bolo-meta" style="color:{"#9bdfab" if firmado else "#eabe7f"}">'
+                       f'{"🟢 Contrato firmado" if firmado else "🟠 Contrato pendiente de firmar"}</p>')
+      encuentro_html = (f'<p class="safara-bolo-meta">Punto de encuentro · {escapar_html(ev["punto_encuentro"])}</p>'
+                        if ev.get("punto_encuentro") else "")
       st.markdown(
           f'<article class="safara-bolo" style="--estado-bolo:{color_badge}">'
           f'<span class="safara-bolo-estado">{estado_badge}</span><h4>{titulo_ev_html}</h4>'
           f'<div class="safara-bolo-meta"><span>📅 {fecha_y_hora}</span>{lugar_html}</div>'
-          f'{importe_html}{ropa_html}{mapa_bolo}{aviso_bolo}</article>',
+          f'{importe_html}{encuentro_html}{ropa_html}{contrato_html}{mapa_bolo}{aviso_bolo}</article>',
           unsafe_allow_html=True,
       )
 
@@ -4025,6 +4249,17 @@ if seccion_activa == "Agenda & Bolos":
         render_control_encuesta_en_vivo(
             encuesta_key, usuario_actual, f"encuesta_bolo_{bolo_id}"
         )
+        if es_confirmada_oficial and usuario_actual in confirmados_bolo:
+          uid = st.session_state.usuarios_registrados.get(usuario_actual, {}).get("usuario_uuid")
+          storage = almacenamiento_sesiones_navegador()
+          if uid and storage:
+            try:
+              version = operativa.version_calendario(storage, bolo_id, uid)
+              ics = operativa.crear_ics(operativa._datos_evento(ev), uid, version)
+              st.download_button("Añadir a mi calendario", ics, file_name=f"SAFARA_{bolo_id}.ics",
+                                 mime="text/calendar", key=f"calendario_bolo_{bolo_id}")
+            except (SupabaseStorageOperationError, ValueError, TypeError):
+              st.caption("El calendario estará disponible cuando la fecha y hora sean válidas.")
 
       st.markdown("---")
 
@@ -4364,7 +4599,11 @@ if seccion_activa == "Administración":
             else cargar_actuaciones_desde_fuentes()
         )
       # Acción operativa principal: debe quedar visible antes de la gestión interna.
-      render_lanzador_bolo_prioritario(usuario_actual)
+      tipo_evento_admin = st.radio("Tipo de evento", ("Actuación / bolo","Ensayo extraordinario"), horizontal=True)
+      if tipo_evento_admin == "Ensayo extraordinario":
+        gestionar_extraordinarios(usuario_actual)
+      else:
+        render_lanzador_bolo_prioritario(usuario_actual)
       st.markdown("---")
 
       st.markdown("#### Gestión del ensayo semanal")
@@ -4452,7 +4691,13 @@ if seccion_activa == "Administración":
       # GESTIÓN Y OPCIÓN DUAL: ANULAR O ELIMINAR ACTUACIONES
       st.markdown("#### Gestionar actuaciones")
       if st.session_state.actuaciones:
-        actuaciones_por_id = {bolo["id"]: bolo for bolo in st.session_state.actuaciones}
+        filtro_contrato = st.selectbox("Filtrar por contrato",("Todas","Pendiente de firmar","Firmado"))
+        actuaciones_por_id = {bolo["id"]: bolo for bolo in st.session_state.actuaciones
+                              if filtro_contrato == "Todas" or
+                              (bolo.get("contrato_estado") == "FIRMADO") == (filtro_contrato == "Firmado")}
+        if not actuaciones_por_id:
+          st.info("No hay actuaciones con ese estado de contrato.")
+          st.stop()
         def etiqueta_bolo(id_bolo):
           bolo = actuaciones_por_id[id_bolo]
           return f"#{id_bolo} - {bolo['titulo']} ({bolo['fecha']}) [{bolo.get('estado', 'CONFIRMADA')}]"
@@ -4463,6 +4708,22 @@ if seccion_activa == "Administración":
             key="seleccion_gestion_bolo",
         )
         seleccion = actuaciones_por_id[id_sel]
+        gestionar_contrato_y_participantes(seleccion, usuario_actual)
+        if str(seleccion.get("estado", "")).upper() in {"EVALUACION", "STANDBY"}:
+          if st.button("CONFIRMAR ACTUACIÓN", key=f"confirmar_bolo_oficial_{id_sel}"):
+            storage = almacenamiento_sesiones_navegador()
+            try:
+              if storage and storage.cambiar_estado_actuacion(id_sel, "CONFIRMADA", actor=usuario_actual):
+                cargar_bolos_compartidos.clear()
+                programar_avisos_operativos(forzar=True)
+                st.session_state["_confirmacion_bolo_oficial"] = id_sel
+                st.rerun()
+              else:
+                st.error("No se pudo confirmar la actuación.")
+            except SupabaseStorageOperationError:
+              st.error("No se pudo confirmar la actuación.")
+        if st.session_state.pop("_confirmacion_bolo_oficial", None) == id_sel:
+          st.success("Actuación confirmada. Avisos de calendario y contrato programados.")
         if str(seleccion.get("estado", "")).upper() != "ANULADA":
           guardado = st.session_state.pop("_confirmacion_bolo_edicion", None) == id_sel
           with st.container(key="editar_bolo"), st.expander("Editar actuación", expanded=guardado):
@@ -4472,6 +4733,13 @@ if seccion_activa == "Administración":
               st.session_state["_ficha_edicion_bolo"] = ficha_edicion
             version = ficha_edicion.get("actualizado_en")
             with st.form(f"editar_actuacion_{id_sel}_{version}"):
+              titulo_editado = st.text_input("Título", value=ficha_edicion.get("titulo",""), max_chars=200)
+              fecha_editada = st.date_input("Fecha", value=ficha_edicion.get("fecha"), format="DD/MM/YYYY")
+              duracion_editada = st.number_input("Duración acordada (minutos)", min_value=1,max_value=1440,
+                                                  value=ficha_edicion.get("duracion_minutos"),step=1)
+              encuentro_editado = st.text_input("Punto de encuentro",value=ficha_edicion.get("punto_encuentro") or "",max_chars=300)
+              recordatorio_editado = st.number_input("Recordatorio antes del bolo (minutos)",min_value=0,max_value=10080,
+                                                     value=ficha_edicion.get("recordatorio_minutos"),step=15)
               hora_editada = st.text_input("Hora (HH:MM)", value=str(ficha_edicion.get("hora") or "").removesuffix("h"))
               lugar_editado = st.text_input("Lugar", value=ficha_edicion.get("lugar", ""), max_chars=200)
               mapa_editado = st.text_input("Enlace de Google Maps (opcional)", value=ficha_edicion.get("enlace_maps", ""), max_chars=2048)
@@ -4506,6 +4774,8 @@ if seccion_activa == "Administración":
                     resultado = storage.editar_actuacion(id_sel, {
                         "hora": hora_nueva, "lugar": lugar_editado, "enlace_maps": url_mapa,
                         "actualizado_en": version, "importe": importe_editado,
+                        "titulo": titulo_editado,"fecha": fecha_editada,"duracion_minutos": duracion_editada,
+                        "punto_encuentro": encuentro_editado,"recordatorio_minutos": recordatorio_editado,
                         "ropa_actuacion": {
                             "camiseta": camiseta,
                             "pantalon": pantalon,
@@ -4518,6 +4788,7 @@ if seccion_activa == "Administración":
                     cargar_bolos_compartidos.clear()
                     st.session_state.pop("_ficha_edicion_bolo", None)
                     actualizar_informes_y_copias_en_segundo_plano()
+                    programar_avisos_operativos(forzar=True)
                     st.session_state["_confirmacion_bolo_edicion"] = id_sel
                     st.rerun()
                   elif resultado == "desactualizada":
@@ -4556,6 +4827,7 @@ if seccion_activa == "Administración":
             cargar_bolos_compartidos.clear()
             cambiar_estado_bolo_en_sheets(sheet_col_target, "ANULADA")
             st.session_state["_confirmacion_bolo_anulado"] = id_sel
+            programar_avisos_operativos(forzar=True)
             st.rerun()
 
         with col_a2:
@@ -4568,7 +4840,7 @@ if seccion_activa == "Administración":
               except SupabaseStorageOperationError:
                 eliminado = False
               if not eliminado:
-                st.error("No se ha podido eliminar la actuación.")
+                st.error("No se ha podido eliminar. Una actuación con votos, contratos o avisos debe anularse para conservar su historial.")
                 st.stop()
             elif supabase_storage_enabled(st.secrets):
               st.error("No se puede eliminar la actuación mientras la base segura no esté disponible.")

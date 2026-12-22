@@ -16,6 +16,7 @@ from typing import Any
 
 from safara_ensayos import UBICACION_BARA, UBICACION_ZIZUR, ciclo_id_para_lunes
 from safara_security import validar_enlace_maps, verify_invitation_code
+from safara_operativa import confirmar_por_quorum
 
 
 class SupabaseStorageConfigurationError(RuntimeError):
@@ -542,19 +543,25 @@ class SupabaseSafaraStorage:
 
     def read_records(self, entity: str) -> list[dict[str, Any]]:
         queries = {
-            "Usuarios": """select nombre as \"Nombre\", rol, password_salt, password_hash,
-                email, telefono as tel, fecha_nacimiento as fnac, instrumento,
-                true as rgpd from safara.usuarios where activo order by lower(nombre)""",
+            "Usuarios": """select u.nombre as \"Nombre\", u.rol, u.password_salt, u.password_hash,
+                u.email, u.telefono as tel,u.fecha_nacimiento as fnac,u.instrumento,
+                u.id::text as usuario_uuid, exists(select 1 from safara.correos_seguridad c
+                    where c.usuario_id=u.id and c.email=lower(btrim(u.email))) as correo_verificado,
+                true as rgpd from safara.usuarios u where u.activo order by lower(u.nombre)""",
             "Invitaciones": """select i.codigo_hash, em.nombre as emitido_por,
                 i.creado_en, i.caduca_en, coalesce(us.nombre, '') as usado_por, i.usado_en
                 from safara.invitaciones i join safara.usuarios em on em.id=i.emitido_por
                 left join safara.usuarios us on us.id=i.usado_por order by i.creado_en desc""",
             "Votos": """select v.encuesta_id, v.ciclo_id, u.nombre as usuario_id,
-                v.respuesta, v.actualizado_en from safara.votos v
+                case when exists(select 1 from safara.bajas_actuacion b
+                    where v.encuesta_id='bolo_'||b.actuacion_id::text and b.usuario_id=u.id)
+                    then 'BAJA_ADMIN' else v.respuesta end as respuesta,
+                v.actualizado_en from safara.votos v
                 join safara.usuarios u on u.id=v.usuario_id""",
             "Actuaciones": """select id, titulo, fecha, hora, lugar, estado, enlace_maps,
                 actualizado_en, cambios_aviso, to_jsonb(a)->'ropa_actuacion' as ropa_actuacion,
-                (to_jsonb(a)->>'importe')::numeric as importe,
+                (to_jsonb(a)->>'importe')::numeric as importe, contrato_estado,
+                duracion_minutos,punto_encuentro,recordatorio_minutos,
                 id + 2 as sheet_col from safara.actuaciones a order by fecha, id""",
             "Gastos": _CONSULTA_GASTOS + " order by g.fecha desc, g.id desc",
             "Confesionario": """select u.nombre as usuario, c.mensaje, c.creado_en as fecha
@@ -670,11 +677,13 @@ class SupabaseSafaraStorage:
         def callback(cursor):
             cursor.execute(
                 """select v.encuesta_id, v.ciclo_id, u.nombre as usuario_id,
-                          v.respuesta, v.actualizado_en
-                   from safara.votos v join safara.usuarios u on u.id = v.usuario_id
+                          case when exists(select 1 from safara.bajas_actuacion b
+                             where v.encuesta_id='bolo_'||b.actuacion_id::text and b.usuario_id=u.id)
+                             then 'BAJA_ADMIN' else v.respuesta end as respuesta, v.actualizado_en
+                   from safara.votos v join safara.usuarios u on u.id = v.usuario_id and u.activo
                    where (v.encuesta_id = 'ensayo_proximo' and v.ciclo_id = %s)
                       or (v.encuesta_id = 'cena_proxima' and v.ciclo_id = %s)
-                      or v.ciclo_id = 'BOLO_PERMANENTE'""",
+                      or v.ciclo_id in ('BOLO_PERMANENTE','EXTRAORDINARIO')""",
                 (ciclo_ensayo, ciclo_cena),
             )
             return [
@@ -684,16 +693,54 @@ class SupabaseSafaraStorage:
         return self._run(callback)
 
     def guardar_voto(self, encuesta_id: str, ciclo_id: str, usuario: str, respuesta: str) -> None:
+        if respuesta not in ("SI", "NO"):
+            raise SupabaseStorageOperationError("Respuesta no válida.")
+
         def callback(cursor):
-            if encuesta_id in ("ensayo_proximo", "cena_proxima"):
+            bolo_id = None
+            if encuesta_id.startswith("bolo_"):
+                if not encuesta_id.removeprefix("bolo_").isdigit() or ciclo_id != "BOLO_PERMANENTE":
+                    raise SupabaseStorageOperationError("Actuación no válida.")
+                bolo_id = int(encuesta_id.removeprefix("bolo_"))
+                cursor.execute("select estado from safara.actuaciones where id=%s for update", (bolo_id,))
+                evento = cursor.fetchone()
+                if not evento or evento["estado"] == "ANULADA":
+                    raise SupabaseStorageOperationError("Esta actuación no está disponible.")
+                cursor.execute("""select v.respuesta,(b.usuario_id is not null) as baja
+                    from safara.usuarios u left join safara.votos v on v.usuario_id=u.id
+                    and v.encuesta_id=%s and v.ciclo_id=%s
+                    left join safara.bajas_actuacion b on b.usuario_id=u.id and b.actuacion_id=%s
+                    where lower(btrim(u.nombre))=lower(btrim(%s)) and u.activo""",
+                    (encuesta_id,ciclo_id,bolo_id,usuario))
+                anterior = cursor.fetchone()
+                if anterior is None:
+                    raise SupabaseStorageOperationError("La persona usuaria ya no está disponible.")
+                if anterior["baja"]:
+                    raise SupabaseStorageOperationError("Administración ha registrado tu baja de esta actuación.")
+                if anterior["respuesta"] == "SI":
+                    if respuesta == "SI":
+                        return
+                    raise SupabaseStorageOperationError("Tu asistencia está confirmada. Contacta con Administración si necesitas darte de baja.")
+            elif encuesta_id.startswith("extra_"):
+                if not encuesta_id.removeprefix("extra_").isdigit() or ciclo_id != "EXTRAORDINARIO":
+                    raise SupabaseStorageOperationError("Ensayo extraordinario no válido.")
+                cursor.execute("""select id from safara.ensayos_extraordinarios where id=%s and publicar
+                                   and apertura <= clock_timestamp() and cierre > clock_timestamp() for update""",
+                               (int(encuesta_id.removeprefix("extra_")),))
+                if not cursor.fetchone():
+                    raise SupabaseStorageOperationError("La encuesta extraordinaria no está abierta.")
+            elif encuesta_id in ("ensayo_proximo", "cena_proxima"):
                 cursor.execute("select pg_advisory_xact_lock(hashtext('safara-weekly-rehearsal-plan'))")
-                cursor.execute(
-                    "select estado from safara.ensayos_planificacion where ciclo_id=%s",
-                    (ciclo_id,),
-                )
+                cursor.execute("select estado from safara.ensayos_planificacion where ciclo_id=%s", (ciclo_id,))
                 plan = cursor.fetchone()
                 if plan and plan["estado"] == "PAUSADO":
                     raise SupabaseStorageOperationError("Esta semana está marcada como pausa de ensayo.")
+                from safara_ensayos import informacion_ensayo
+                actual = informacion_ensayo()
+                if actual["ciclo_id"] != ciclo_id or not actual["votacion_abierta"]:
+                    raise SupabaseStorageOperationError("Esta votación está cerrada.")
+            else:
+                raise SupabaseStorageOperationError("Encuesta no válida.")
             cursor.execute(
                 """insert into safara.votos (encuesta_id, ciclo_id, usuario_id, respuesta)
                    select %s, %s, id, %s
@@ -706,6 +753,8 @@ class SupabaseSafaraStorage:
             )
             if not cursor.fetchone():
                 raise SupabaseStorageOperationError("La persona usuaria ya no está activa.")
+            if bolo_id is not None and respuesta == "SI":
+                confirmar_por_quorum(cursor, bolo_id)
         self._run(callback)
 
     @staticmethod
@@ -1050,6 +1099,8 @@ class SupabaseSafaraStorage:
                            select 1 from safara.ensayos_planificacion plan
                            where plan.ciclo_id = v.ciclo_id and plan.estado = 'PAUSADO'
                          ))
+                         and not exists(select 1 from safara.bajas_actuacion b
+                             where v.encuesta_id='bolo_'||b.actuacion_id::text and b.usuario_id=v.usuario_id)
                          and (
                            v.encuesta_id = 'ensayo_proximo'
                            or starts_with(v.encuesta_id, 'bolo_')
@@ -1099,13 +1150,14 @@ class SupabaseSafaraStorage:
             if not actor:
                 raise SupabaseStorageOperationError("La publicación requiere Administración.")
             valores = (data["titulo"], self._as_date(data["fecha"]), data["hora"], data["lugar"],
-                       data["estado"], actor["id"], enlace)
-            columna = ", importe" if importe is not None else ""
-            parametro = ", %s" if importe is not None else ""
+                       data["estado"], actor["id"], data["estado"] == "CONFIRMADA",
+                       data.get("duracion_minutos"), str(data.get("punto_encuentro") or "").strip()[:300],
+                       data.get("recordatorio_minutos"), enlace, importe)
             cursor.execute(
-                f"""insert into safara.actuaciones (titulo, fecha, hora, lugar, estado, creado_por, enlace_maps{columna})
-                    values (%s,%s,%s,%s,%s,%s,%s{parametro}) returning id, actualizado_en""",
-                (*valores, importe) if importe is not None else valores,
+                """insert into safara.actuaciones (titulo, fecha, hora, lugar, estado, creado_por,
+                       contrato_aviso_habilitado,duracion_minutos,punto_encuentro,recordatorio_minutos,enlace_maps, importe)
+                    values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) returning id, actualizado_en""",
+                valores,
             )
             record = dict(data)
             row = cursor.fetchone()
@@ -1145,7 +1197,8 @@ class SupabaseSafaraStorage:
             if not permisos:
                 return "denegada"
             cursor.execute(
-                """select hora, lugar, enlace_maps, estado, actualizado_en,
+                """select titulo,fecha,hora,lugar,enlace_maps,estado,actualizado_en,
+                   duracion_minutos,punto_encuentro,recordatorio_minutos,
                    to_jsonb(a)->'ropa_actuacion' as ropa_actuacion, (to_jsonb(a)->>'importe')::numeric as importe
                    from safara.actuaciones a where id=%s for update""", (actuacion_id,),
             )
@@ -1166,6 +1219,18 @@ class SupabaseSafaraStorage:
             ]
             ropa_cambiada = "ropa_actuacion" in data and ropa != (anterior.get("ropa_actuacion") or {})
             importe_cambiado = "importe" in data and importe != anterior.get("importe")
+            nuevos_campos = {}
+            for campo, etiqueta in (("titulo","Título"),("fecha","Fecha"),("duracion_minutos","Duración"),
+                                    ("punto_encuentro","Punto de encuentro"),("recordatorio_minutos","Recordatorio")):
+                if campo in data:
+                    valor = self._as_date(data[campo]) if campo == "fecha" else data[campo]
+                    if campo in ("titulo","punto_encuentro"):
+                        valor = str(valor or "").strip()[:300]
+                    if campo == "titulo" and not valor:
+                        return "invalida"
+                    if valor != anterior.get(campo):
+                        nuevos_campos[campo] = valor
+                        cambios.append(etiqueta)
             if not cambios and not ropa_cambiada and not importe_cambiado:
                 return "sin_cambios"
             if importe_cambiado:
@@ -1185,6 +1250,10 @@ class SupabaseSafaraStorage:
                     f"""update safara.actuaciones set hora=%s, lugar=%s, enlace_maps=%s, cambios_aviso=%s{campo_importe}
                         where id=%s""", (hora_final, lugar, enlace, ", ".join(cambios), *valor_importe, actuacion_id),
                 )
+            if nuevos_campos:
+                set_sql = ", ".join(f"{campo}=%s" for campo in nuevos_campos)
+                cursor.execute(f"update safara.actuaciones set {set_sql} where id=%s",
+                               (*nuevos_campos.values(), actuacion_id))
             aviso = ", ".join(cambios)
             cursor.execute(
                 "insert into safara.auditoria (evento, usuario_id, detalle) values (%s,%s,%s)",
@@ -1199,7 +1268,11 @@ class SupabaseSafaraStorage:
             cursor.execute("select pg_advisory_xact_lock(hashtext('safara-role-management'))")
             if not self._administrador_activo(cursor, actor):
                 raise SupabaseStorageOperationError("La gestión de actuaciones requiere Administración.")
-            cursor.execute("update safara.actuaciones set estado=%s where id=%s", (estado, actuacion_id))
+            if estado not in ("CONFIRMADA","EVALUACION","STANDBY","ANULADA"):
+                raise SupabaseStorageOperationError("Estado de actuación no válido.")
+            cursor.execute("""update safara.actuaciones set estado=%s,
+                               contrato_aviso_habilitado=contrato_aviso_habilitado or (%s='CONFIRMADA' and estado<>'CONFIRMADA'),
+                               actualizado_en=now() where id=%s""", (estado,estado,actuacion_id))
             return cursor.rowcount == 1
         return bool(self._run(callback))
 
@@ -1208,7 +1281,12 @@ class SupabaseSafaraStorage:
             cursor.execute("select pg_advisory_xact_lock(hashtext('safara-role-management'))")
             if not self._administrador_activo(cursor, actor):
                 raise SupabaseStorageOperationError("La gestión de actuaciones requiere Administración.")
-            cursor.execute("delete from safara.actuaciones where id=%s", (actuacion_id,))
+            cursor.execute("""delete from safara.actuaciones a where a.id=%s and a.estado<>'CONFIRMADA'
+                               and not exists(select 1 from safara.votos v where v.encuesta_id='bolo_'||a.id::text)
+                               and not exists(select 1 from safara.contratos_historial h where h.actuacion_id=a.id)
+                               and not exists(select 1 from safara.contratos_documentos d where d.actuacion_id=a.id)
+                               and not exists(select 1 from safara.avisos_operativos q where q.grupo='contrato:'||a.id::text
+                                        or q.grupo like 'cal:'||a.id::text||':%%')""", (actuacion_id,))
             return cursor.rowcount == 1
         return bool(self._run(callback))
 

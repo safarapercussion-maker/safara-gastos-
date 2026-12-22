@@ -76,6 +76,7 @@ from safara_session_persistence import (
     new_session_token,
     session_token_hash,
 )
+from safara_home_icon import HOME_ICON_JS
 from safara_ensayos import (
     QUORUM_ENSAYO_MINIMO,
     ciclos_que_deben_cerrarse,
@@ -110,6 +111,7 @@ if not produccion_lista:
 session_bridge = st.components.v2.component(
     "safara_browser_session", js=SESSION_BRIDGE_JS
 )
+st.components.v2.component("safara_home_icon_v1", js=HOME_ICON_JS)(key="safara_home_icon")
 
 # --- FRASES DE CHAPAS SAFARA PARA LA CABECERA ---
 FRASES_SAFARA = [

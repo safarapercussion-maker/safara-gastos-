@@ -8,17 +8,7 @@
   "background_color": "#17070c",
   "theme_color": "#95001b",
   "icons": [
-    {
-      "src": "/app/static/safara-icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/app/static/safara-icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-    }
+    {"src": "./safara-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "./safara-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}
   ]
 }

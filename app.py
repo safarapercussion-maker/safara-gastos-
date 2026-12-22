@@ -978,6 +978,29 @@ st.markdown(
     .safara-ensayo-tarjeta h4 {{ margin:0 !important; padding:0 !important; color:#fff2ec !important; }}
     .safara-ensayo-fecha {{ color:#fff2ec; font-size:.96rem; }}
     .safara-ensayo-sede {{ display:flex; flex-wrap:wrap; column-gap:8px; align-items:center; color:#e9dee4; font-size:.85rem; }}
+    [class*="st-key-calendario_accion_"] button {{
+        width:auto !important;
+        min-height:38px !important;
+        padding:6px 12px !important;
+        border:1px solid rgba(205,132,121,.68) !important;
+        border-radius:999px !important;
+        background:rgba(var(--safara-granate),.42) !important;
+        color:#fff1ec !important;
+        font-size:.78rem !important;
+        font-weight:650 !important;
+        box-shadow:none !important;
+    }}
+    [class*="st-key-calendario_accion_"] button:hover,
+    [class*="st-key-calendario_accion_"] button:focus-visible {{
+        background:rgba(var(--safara-granate),.78) !important;
+        border-color:#ef9c8b !important;
+    }}
+    @media (max-width:640px) {{
+        [class*="st-key-calendario_accion_"] button {{
+            min-height:44px !important;
+            font-size:.8rem !important;
+        }}
+    }}
     .safara-maps-link {{
         display:inline-flex; align-items:center; min-height:44px; padding:2px 4px;
         text-decoration:none !important; color:#ffedf0 !important;
@@ -4256,8 +4279,9 @@ if seccion_activa == "Agenda & Bolos":
             try:
               version = operativa.version_calendario(storage, bolo_id, uid)
               ics = operativa.crear_ics(operativa._datos_evento(ev), uid, version)
-              st.download_button("Añadir a mi calendario", ics, file_name=f"SAFARA_{bolo_id}.ics",
-                                 mime="text/calendar", key=f"calendario_bolo_{bolo_id}")
+              with st.container(key=f"calendario_accion_{bolo_id}"):
+                st.download_button("▣ Añadir a mi calendario", ics, file_name=f"SAFARA_{bolo_id}.ics",
+                                   mime="text/calendar", key=f"calendario_bolo_{bolo_id}")
             except (SupabaseStorageOperationError, ValueError, TypeError):
               st.caption("El calendario estará disponible cuando la fecha y hora sean válidas.")
 

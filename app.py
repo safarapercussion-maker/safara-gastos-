@@ -89,7 +89,7 @@ from safara_ensayos import (
 
 st.set_page_config(
     page_title="Safara Percussion - App Oficial",
-    page_icon=os.path.join(os.path.dirname(__file__), "static", "safara-icon-32.png"),
+    page_icon=os.path.join(os.path.dirname(__file__), "static", "safara-icon-v2-32.png"),
     layout="centered",
     initial_sidebar_state="collapsed",
 )
@@ -111,7 +111,7 @@ if not produccion_lista:
 session_bridge = st.components.v2.component(
     "safara_browser_session", js=SESSION_BRIDGE_JS
 )
-st.components.v2.component("safara_home_icon_v1", js=HOME_ICON_JS)(key="safara_home_icon")
+st.components.v2.component("safara_home_icon_v2", js=HOME_ICON_JS)(key="safara_home_icon")
 
 # --- FRASES DE CHAPAS SAFARA PARA LA CABECERA ---
 FRASES_SAFARA = [

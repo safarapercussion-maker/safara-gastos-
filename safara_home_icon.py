@@ -28,7 +28,7 @@ export default function() {
         if (sizes) link.setAttribute("sizes", sizes);
       };
       upsert("apple-touch-icon", "safara-icon-180.png", "180x180");
-      upsert("manifest", "safara-manifest.json");
+      upsert("manifest", "safara-manifest.json?v=2");
     } catch (_) {
       // Icons cannot block access to the application.
     }

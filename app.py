@@ -88,6 +88,7 @@ from safara_ensayos import (
 
 st.set_page_config(
     page_title="Safara Percussion - App Oficial",
+    page_icon=os.path.join(os.path.dirname(__file__), "static", "safara-icon-32.png"),
     layout="centered",
     initial_sidebar_state="collapsed",
 )

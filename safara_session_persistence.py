@@ -26,6 +26,28 @@ export default function(component) {
   const { data, setStateValue } = component;
   const key = "safara_session_v1";
   const valid = value => /^[A-Za-z0-9_-]{43}$/.test(value || "");
+  // Keep the approved corporate icon in home-screen shortcuts.
+  // Failures here must never block session restoration.
+  try {
+    const assets = "/app/static/";
+    const upsert = (rel, href, sizes) => {
+      let link = document.head.querySelector(`link[rel="${rel}"][data-safara-icon="1"]`);
+      if (!link) {
+        link = document.createElement("link");
+        link.rel = rel;
+        link.dataset.safaraIcon = "1";
+        document.head.appendChild(link);
+      }
+      link.href = href;
+      if (sizes) link.setAttribute("sizes", sizes);
+    };
+    upsert("apple-touch-icon", assets + "safara-icon-180.png", "180x180");
+    document.head.querySelectorAll('link[rel="manifest"]:not([data-safara-icon="1"])')
+      .forEach(link => link.remove());
+    upsert("manifest", assets + "safara-manifest.json");
+  } catch (_) {
+    // Keep login available even if a browser rejects an icon link.
+  }
   try {
     if (data?.action === "clear") {
       sessionStorage.removeItem(key);

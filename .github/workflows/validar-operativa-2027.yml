@@ -1,0 +1,18 @@
+name: Validación operativa SAFARA 2027
+on:
+  push:
+    branches: [validacion-operativa-2027]
+permissions:
+  contents: read
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: pip install -r requirements.txt
+      - run: python -m py_compile app.py safara_operativa.py safara_supabase_storage.py safara_altas.py safara_poll_display.py
+      - run: python -m unittest discover -s tests -v

@@ -1,0 +1,54 @@
+name: Avisos semanales SAFARA producción
+on:
+  schedule:
+    - cron: "0,25 8 * * 1"
+      timezone: "Europe/Madrid"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: safara-avisos-produccion
+  cancel-in-progress: false
+jobs:
+  activar-avisos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Abrir aplicación oficial para ejecutar los avisos pendientes
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$(TZ=Europe/Madrid date +%F)" < "2027-01-04" ]]; then
+            echo "La programación comienza el 4 de enero."
+            exit 0
+          fi
+          python -m pip install --quiet playwright
+          python -m playwright install chromium
+          python - <<'PY'
+          import re
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              browser = p.chromium.launch(headless=True)
+              page = browser.new_page()
+              page.goto("https://safara-gastos.streamlit.app/", timeout=90000)
+              for _ in range(90):
+                  ready = False
+                  for frame in page.frames:
+                      wake = frame.get_by_role("button", name=re.compile("back up|poner en marcha|reactivar|wake", re.I))
+                      if wake.count() and wake.first.is_visible():
+                          wake.first.click()
+                      access = frame.get_by_text(re.compile("ACCESO SAFARERS|UNIRSE AL GRUPO", re.I))
+                      if access.count() and access.first.is_visible():
+                          ready = True
+                          break
+                  if ready:
+                      page.wait_for_timeout(90000)
+                      break
+                  page.wait_for_timeout(1000)
+              else:
+                  raise RuntimeError("SAFARA no mostró la pantalla pública")
+              browser.close()
+          PY

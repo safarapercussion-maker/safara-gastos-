@@ -4734,7 +4734,7 @@ if seccion_activa == "Administración":
             version = ficha_edicion.get("actualizado_en")
             with st.form(f"editar_actuacion_{id_sel}_{version}"):
               titulo_editado = st.text_input("Título", value=ficha_edicion.get("titulo",""), max_chars=200)
-              fecha_editada = st.date_input("Fecha", value=ficha_edicion["fecha"], format="DD/MM/YYYY")
+              fecha_editada = st.date_input("Fecha", value=ficha_edicion.get("fecha"), format="DD/MM/YYYY")
               duracion_editada = st.number_input("Duración acordada (minutos)", min_value=1,max_value=1440,
                                                   value=ficha_edicion.get("duracion_minutos"),step=1)
               encuentro_editado = st.text_input("Punto de encuentro",value=ficha_edicion.get("punto_encuentro") or "",max_chars=300)

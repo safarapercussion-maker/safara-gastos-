@@ -3634,6 +3634,51 @@ def siguiente_bolo_confirmado(ahora):
   return None
 
 
+def bolos_pendientes_de_responder(actuaciones, usuario, fecha_actual):
+  """Identifica únicamente encuestas abiertas de bolos no pasados y sin respuesta."""
+  pendientes = []
+  vistos = set()
+  for bolo in actuaciones:
+    identificador = bolo.get("id")
+    estado = str(bolo.get("estado", "")).strip().upper()
+    if not identificador or identificador in vistos or estado not in {"CONFIRMADA", "EVALUACION", "STANDBY"}:
+      continue
+    fecha = bolo.get("fecha")
+    if isinstance(fecha, datetime.datetime):
+      fecha = fecha.date()
+    elif not isinstance(fecha, datetime.date):
+      try:
+        fecha = datetime.date.fromisoformat(str(fecha))
+      except (TypeError, ValueError):
+        continue
+    if fecha < fecha_actual:
+      continue
+    vistos.add(identificador)
+    if obtener_voto_usuario(f"bolo_{identificador}", usuario) not in {"SI", "NO", "BAJA_ADMIN"}:
+      pendientes.append(identificador)
+  return pendientes
+
+
+def mostrar_aviso_bolos_pendientes(usuario, ahora):
+  """No muestra recuentos si no se ha podido obtener una lectura válida de votos."""
+  if not usuario or not st.session_state.get("actuaciones"):
+    return
+  if usar_almacenamiento_google() and not recargar_votos_sin_bloquear():
+    return
+  if "votos_historial" not in st.session_state:
+    return
+  pendientes = bolos_pendientes_de_responder(st.session_state.actuaciones, usuario, ahora.date())
+  cantidad = len(pendientes)
+  if not cantidad:
+    return
+  texto = "Tienes 1 actuación pendiente de responder" if cantidad == 1 else f"Tienes {cantidad} actuaciones pendientes de responder"
+  with st.container(key="aviso_bolos_pendientes"):
+    if st.button(f"🥁 {texto} · RESPONDER AHORA ›", key="acceso_bolos_pendientes",
+                 type="primary", use_container_width=True):
+      st.session_state["_destino_recordatorio_safara"] = "Agenda & Bolos"
+      st.rerun()
+
+
 @st.fragment(run_every="15s")
 def mostrar_recordatorio_superior():
   programar_avisos_operativos()
@@ -3652,6 +3697,7 @@ def mostrar_recordatorio_superior():
       st.rerun()
   elif "actuaciones" not in st.session_state:
     st.session_state.actuaciones = cargar_actuaciones_desde_fuentes()
+  mostrar_aviso_bolos_pendientes(st.session_state.get("usuario_autenticado"), ahora)
   siguiente = siguiente_bolo_confirmado(ahora)
   if siguiente:
     fecha, _, bolo = siguiente
@@ -4203,6 +4249,11 @@ if seccion_activa == "Agenda & Bolos":
   )
 
   actuaciones_list = st.session_state.get("actuaciones", [])
+  # Mantén el orden original dentro de cada grupo y deja las pendientes arriba.
+  lectura_valida = recargar_votos_sin_bloquear() if usar_almacenamiento_google() else "votos_historial" in st.session_state
+  if lectura_valida:
+    pendientes_ids = set(bolos_pendientes_de_responder(actuaciones_list, usuario_actual, datetime.datetime.now(ZoneInfo("Europe/Madrid")).date()))
+    actuaciones_list = sorted(actuaciones_list, key=lambda ev: ev.get("id") not in pendientes_ids)
 
   if not actuaciones_list:
     st.info("No hay actuaciones o bolos registrados por ahora.")

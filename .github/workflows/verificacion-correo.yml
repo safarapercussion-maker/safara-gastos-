@@ -1,0 +1,61 @@
+name: Validar aviso de verificación
+on:
+  pull_request:
+    paths:
+      - app.py
+      - .github/workflows/verificacion-correo.yml
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Compilar y comprobar aviso aislado
+        run: |
+          python -m py_compile app.py
+          python - <<'PY'
+          import ast
+          from unittest.mock import Mock, MagicMock
+
+          tree = ast.parse(open("app.py", encoding="utf-8").read())
+          fn_names = {"mostrar_aviso_verificacion_correo", "solicitar_verificacion_correo"}
+          subset = ast.Module(body=[node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in fn_names], type_ignores=[])
+          assert len(subset.body) == 2
+          st = MagicMock()
+          st.session_state = {"token_sesion_servidor": "fake"}
+          datos = {"correo_verificado": False, "password_hash": "fake", "email": "test@example.invalid"}
+          storage = object()
+          load_users = Mock(return_value={"Prueba": datos})
+          preparar_enlace = Mock(return_value=object())
+          enviar_enlace = Mock()
+          executor = Mock()
+          config_class = Mock()
+          class StorageError(Exception): pass
+          env = dict(st=st, cargar_usuarios_seguro=load_users, almacenamiento_sesiones_navegador=lambda: storage,
+                     session_token_hash=lambda value: "hash" if value else "", preparar_enlace=preparar_enlace,
+                     enviar_enlace=enviar_enlace, obtener_ejecutor_correo_gastos=lambda: executor,
+                     CorreoGastosConfig=config_class, SupabaseStorageOperationError=StorageError)
+          exec(compile(subset, "aviso.py", "exec"), env)
+          aviso = env["mostrar_aviso_verificacion_correo"]
+          st.button.return_value = False
+          aviso("Prueba")
+          st.warning.assert_called_once()
+          st.button.assert_called_once()
+          preparar_enlace.assert_not_called()
+          st.button.return_value = True
+          aviso("Prueba")
+          preparar_enlace.assert_called_once_with(storage, datos["email"], nombre="Prueba", sesion="hash")
+          executor.submit.assert_called_once_with(enviar_enlace, config_class.from_secrets.return_value, preparar_enlace.return_value)
+          datos["correo_verificado"] = True
+          st.reset_mock()
+          aviso("Prueba")
+          st.warning.assert_not_called()
+          st.button.assert_not_called()
+          datos["correo_verificado"] = False
+          st.session_state = {}
+          aviso("Prueba")
+          st.warning.assert_called_once()
+          st.button.assert_not_called()
+          print("OK: sin verificar, envío autenticado, verificado, sesión inválida y sintaxis")
+          PY

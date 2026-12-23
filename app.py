@@ -1869,12 +1869,42 @@ def mostrar_confirmados_por_instrumento(confirmados):
   )
 
 
+def resumen_nombres_respuestas_bolo(usuarios, registros):
+  """Lista de nombres de pila de ausencias y pendientes, sin agrupar instrumentos."""
+  respuestas = {str(fila.get("usuario_id")): str(fila.get("respuesta")) for fila in registros}
+  alias = nombres_visibles(usuarios)
+  ausentes = []
+  pendientes = []
+  for nombre in usuarios:
+    respuesta = respuestas.get(nombre)
+    etiqueta = alias.get(nombre, str(nombre).split()[0])
+    if respuesta in {"NO", "BAJA_ADMIN"}:
+      ausentes.append(etiqueta)
+    elif respuesta != "SI":
+      pendientes.append(etiqueta)
+  return sorted(ausentes, key=str.casefold), sorted(pendientes, key=str.casefold)
+
+
+def mostrar_ausentes_y_pendientes_bolo(usuarios, registros):
+  if not usuarios:
+    return
+  ausentes, pendientes = resumen_nombres_respuestas_bolo(usuarios, registros)
+  texto_ausentes = "1 Safarer no puede asistir" if len(ausentes) == 1 else f"{len(ausentes)} Safarers no pueden asistir"
+  texto_pendientes = "1 Safarer pendiente de responder" if len(pendientes) == 1 else f"{len(pendientes)} Safarers pendientes de responder"
+  st.caption(f"🔴 {texto_ausentes}" + (f" · {', '.join(ausentes)}" if ausentes else ""))
+  st.caption(f"🟠 {texto_pendientes}" + (f" · {', '.join(pendientes)}" if pendientes else ""))
+
+
 @st.fragment(run_every="15s")
 def render_control_encuesta_en_vivo(encuesta_id, usuario_id, clave):
   """Mantiene los controles táctiles y su posición al actualizar la selección."""
   resultado = st.session_state.pop(f"_resultado_voto_{clave}", None)
+  ultima_lectura = st.session_state.get("_ultima_lectura_votos")
+  lectura_valida = bool(ultima_lectura and ultima_lectura[2])
   if resultado is None:
-    recargar_votos_sin_bloquear()
+    lectura_valida = recargar_votos_sin_bloquear()
+  if not usar_almacenamiento_google():
+    lectura_valida = "votos_historial" in st.session_state
   respuesta_actual = obtener_voto_usuario(encuesta_id, usuario_id)
   respuesta_visual = respuesta_actual if respuesta_actual in {"SI", "NO"} else ""
   mensaje, hubo_error = resultado or ("", False)
@@ -1929,6 +1959,9 @@ def render_control_encuesta_en_vivo(encuesta_id, usuario_id, clave):
   elif str(encuesta_id).startswith("bolo_"):
     st.caption(f"🟢 {confirmados} Safarers confirmados para este bolo")
     mostrar_confirmados_por_instrumento(personas)
+    if lectura_valida:
+      usuarios_activos = cargar_usuarios_seguro()
+      mostrar_ausentes_y_pendientes_bolo(usuarios_activos, df_votos.to_dict(orient="records"))
   elif str(encuesta_id).startswith("extra_"):
     st.caption(f"🟢 {confirmados} Safarers confirmados para este ensayo extraordinario")
     mostrar_confirmados_por_instrumento(personas)

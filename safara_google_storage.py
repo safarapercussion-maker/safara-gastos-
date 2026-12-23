@@ -49,7 +49,7 @@ REPORT_SCHEMA: dict[str, list[str]] = {
     "Votos Actuaciones": ["Actuación", "Fecha", "Estado", "Persona", "Instrumento", "Respuesta", "Votado el", "ID Encuesta"],
     "Votos Ensayos": ["Ensayo", "Fecha", "Persona", "Instrumento", "Respuesta", "Votado el", "Ciclo", "ID Encuesta"],
     "Votos Cenas": ["Cena", "Fecha", "Persona", "Respuesta", "Votado el", "Ciclo"],
-    "Informe Actuaciones": ["ID", "Título", "Fecha", "Hora", "Lugar", "Estado", "Importe (€)"],
+    "Informe Actuaciones": ["ID", "Título", "Fecha", "Hora", "Lugar", "Estado", "Importe (€)", "Tipo de importe"],
     "Informe Gastos": ["Referencia", "ID", "Fecha", "Persona", "Concepto", "Importe", "Estado", "Ticket"],
     "Informe Caja": ["Concepto", "Importe", "Actualizado"],
     "Informe Sincronización": ["Estado", "Última actualización", "Origen"],

@@ -18,11 +18,12 @@ jobs:
           import ast
           import datetime
           from unittest.mock import Mock, MagicMock
+          from safara_poll_display import nombres_visibles
 
           tree = ast.parse(open("app.py", encoding="utf-8").read())
-          fn_names = {"bolos_pendientes_de_responder", "mostrar_aviso_bolos_pendientes"}
+          fn_names = {"bolos_pendientes_de_responder", "mostrar_aviso_bolos_pendientes", "resumen_nombres_respuestas_bolo", "mostrar_ausentes_y_pendientes_bolo"}
           subset = ast.Module(body=[node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in fn_names], type_ignores=[])
-          assert len(subset.body) == 2
+          assert len(subset.body) == 4
 
           class State(dict):
               __getattr__ = dict.__getitem__
@@ -44,7 +45,7 @@ jobs:
           st.session_state = State(actuaciones=actos, votos_historial=object())
           st.button.return_value = False
           lectura = Mock(return_value=True)
-          env = dict(datetime=datetime, st=st, obtener_voto_usuario=lambda bolo, usuario: votos.get((usuario, bolo)),
+          env = dict(datetime=datetime, st=st, nombres_visibles=nombres_visibles, obtener_voto_usuario=lambda bolo, usuario: votos.get((usuario, bolo)),
                      usar_almacenamiento_google=lambda: True, recargar_votos_sin_bloquear=lectura)
           exec(compile(subset, "aviso.py", "exec"), env)
           contar = env["bolos_pendientes_de_responder"]
@@ -65,5 +66,14 @@ jobs:
           lectura.return_value = False
           aviso("B", datetime.datetime.combine(hoy, datetime.time()))
           st.button.assert_not_called()
-          print("OK: recuento individual, navegación, exclusiones, desaparición y lectura fallida")
+          usuarios = {"María García": {}, "María Blanco": {}, "Rosi Ejemplo": {}, "Diego Ejemplo": {}, "Andrea Ejemplo": {}}
+          registros = [{"usuario_id": "María García", "respuesta": "NO"}, {"usuario_id": "Rosi Ejemplo", "respuesta": "SI"}, {"usuario_id": "Diego Ejemplo", "respuesta": "BAJA_ADMIN"}, {"usuario_id": "Inactivo Ejemplo", "respuesta": "NO"}]
+          nombres = env["resumen_nombres_respuestas_bolo"]
+          assert nombres(usuarios, registros) == (["Diego", "María G."], ["Andrea", "María B."])
+          st.reset_mock()
+          env["mostrar_ausentes_y_pendientes_bolo"](usuarios, registros)
+          assert "🔴 2 Safarers no pueden asistir · Diego, María G." in st.caption.call_args_list[0].args[0]
+          assert "🟠 2 Safarers pendientes de responder · Andrea, María B." in st.caption.call_args_list[1].args[0]
+          assert "Rosi" not in str(st.caption.call_args_list)
+          print("OK: recuento individual, navegación, exclusiones, desaparición, lectura fallida y nombres sin apellidos")
           PY

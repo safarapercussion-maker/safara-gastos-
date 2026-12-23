@@ -887,17 +887,19 @@ st.markdown(
         font-size:.8rem !important; margin:0; white-space:normal; overflow-wrap:anywhere;
     }}
     .st-key-recordatorio_safara button[kind="primary"] {{
-        background:linear-gradient(135deg,#8e293e 0%,#521b34 100%) !important;
-        border:1px solid rgba(250,196,160,.94) !important;
-        border-radius:15px !important; min-height:108px !important;
-        padding:13px 15px !important; box-shadow:0 3px 12px rgba(0,0,0,.24) !important;
+        background:linear-gradient(140deg,rgba(137,26,40,.72) 0%,rgba(83,15,28,.84) 100%) !important;
+        border:1px solid rgba(246,140,141,.68) !important;
+        border-radius:16px !important; min-height:108px !important;
+        padding:15px 16px !important;
+        box-shadow:0 5px 18px rgba(0,0,0,.27),inset 0 1px 0 rgba(255,255,255,.09) !important;
     }}
     .st-key-recordatorio_safara button[kind="primary"] p {{
-        font-size:.95rem !important; line-height:1.55 !important;
-        white-space:normal !important; overflow-wrap:anywhere; color:#fff5ee !important;
+        font-size:1.02rem !important; line-height:1.58 !important;
+        white-space:normal !important; overflow-wrap:anywhere; color:#fff !important;
+        text-shadow:0 1px 3px rgba(0,0,0,.38); font-weight:500;
     }}
     .st-key-recordatorio_safara button[kind="primary"] p strong {{
-        color:#fff !important; font-size:1.08rem !important; font-weight:800;
+        color:#fff !important; font-size:1.15rem !important; font-weight:800;
     }}
     @media (prefers-reduced-motion: no-preference) {{
         .st-key-recordatorio_safara button:not([kind="primary"]) p {{ animation:safara-aviso-entrada 2.4s ease-out both; }}

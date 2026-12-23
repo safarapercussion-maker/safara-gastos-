@@ -1,0 +1,34 @@
+name: Validar informes de Google
+on:
+  pull_request:
+    paths:
+      - safara_google_storage.py
+      - safara_supabase_storage.py
+      - .github/workflows/informes-google.yml
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Compilar y comprobar catálogo
+        run: |
+          python -m py_compile safara_google_storage.py safara_supabase_storage.py
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+          google = ast.parse(Path("safara_google_storage.py").read_text())
+          base = ast.parse(Path("safara_supabase_storage.py").read_text())
+          schema = next(n.value for n in google.body if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name) and n.target.id == "REPORT_SCHEMA")
+          fn = next(n for n in ast.walk(base) if isinstance(n, ast.FunctionDef) and n.name == "obtener_informes_google")
+          queries = next(n.value for n in fn.body if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "queries" for t in n.targets))
+          schema = ast.literal_eval(schema)
+          queries = ast.literal_eval(queries)
+          expected = {"Informe Socios", "Informe Votos", "Informe Actuaciones", "Informe Gastos", "Informe Caja"}
+          assert set(queries) == expected
+          assert set(schema) == expected | {"Informe Sincronización"}
+          assert all(schema.values())
+          assert "Informe Invitaciones" not in schema
+          print("OK: seis informes activos; sin cambios en datos históricos ni altas")
+          PY

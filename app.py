@@ -887,10 +887,20 @@ st.markdown(
         font-size:.8rem !important; margin:0; white-space:normal; overflow-wrap:anywhere;
     }}
     .st-key-recordatorio_safara button[kind="primary"] {{
-        background:rgba(var(--safara-granate),.85) !important; border-color:rgba(250,148,133,.83) !important;
+        background:linear-gradient(135deg,#8e293e 0%,#521b34 100%) !important;
+        border:1px solid rgba(250,196,160,.94) !important;
+        border-radius:15px !important; min-height:108px !important;
+        padding:13px 15px !important; box-shadow:0 3px 12px rgba(0,0,0,.24) !important;
+    }}
+    .st-key-recordatorio_safara button[kind="primary"] p {{
+        font-size:.95rem !important; line-height:1.55 !important;
+        white-space:normal !important; overflow-wrap:anywhere; color:#fff5ee !important;
+    }}
+    .st-key-recordatorio_safara button[kind="primary"] p strong {{
+        color:#fff !important; font-size:1.08rem !important; font-weight:800;
     }}
     @media (prefers-reduced-motion: no-preference) {{
-        .st-key-recordatorio_safara button p {{ animation:safara-aviso-entrada 2.4s ease-out both; }}
+        .st-key-recordatorio_safara button:not([kind="primary"]) p {{ animation:safara-aviso-entrada 2.4s ease-out both; }}
     }}
     @keyframes safara-aviso-entrada {{
         from {{ transform:translateX(24%); }}
@@ -3712,6 +3722,20 @@ def mostrar_aviso_bolos_pendientes(usuario, ahora):
       st.rerun()
 
 
+def texto_recordatorio_bolo(fecha, ahora, bolo):
+  """Construye la tarjeta sin nuevas consultas y calcula días en hora local."""
+  titulo = escapar_html(str(bolo.get("titulo") or "Actuación").strip())
+  hora = escapar_html(str(bolo.get("hora") or "Hora por confirmar").strip())
+  lugar = escapar_html(str(bolo.get("lugar") or "Ubicación por confirmar").strip())
+  dias = max(0, (fecha - ahora.date()).days)
+  cuenta = "¡Es hoy!" if dias == 0 else ("¡Mañana!" if dias == 1 else f"¡Quedan {dias} días!")
+  return (
+      f"🥁 **PRÓXIMO BOLO**  \n**{titulo}**  \n"
+      f"📅 {fecha:%d/%m/%Y} · {hora}  \n📍 {lugar}  \n"
+      f"⏳ **{cuenta}** ›"
+  )
+
+
 @st.fragment(run_every="15s")
 def mostrar_recordatorio_superior():
   programar_avisos_operativos()
@@ -3734,11 +3758,7 @@ def mostrar_recordatorio_superior():
   siguiente = siguiente_bolo_confirmado(ahora)
   if siguiente:
     fecha, _, bolo = siguiente
-    titulo = escapar_html(str(bolo.get("titulo") or "Actuación")[:52])
-    hora = escapar_html(str(bolo.get("hora") or "").strip())
-    lugar = escapar_html(str(bolo.get("lugar") or "")[:28])
-    detalle = " · ".join(x for x in (fecha.strftime("%d/%m"), hora, lugar) if x)
-    texto = f"**Próximo bolo · {titulo}** · {detalle} ›"
+    texto = texto_recordatorio_bolo(fecha, ahora, bolo)
     destino = "Agenda & Bolos"
   else:
     ensayo = resolver_ensayo_actual(ahora, recordatorio=True)

@@ -1869,12 +1869,42 @@ def mostrar_confirmados_por_instrumento(confirmados):
   )
 
 
+def resumen_nombres_respuestas_bolo(usuarios, registros):
+  """Lista de nombres de pila de ausencias y pendientes, sin agrupar instrumentos."""
+  respuestas = {str(fila.get("usuario_id")): str(fila.get("respuesta")) for fila in registros}
+  alias = nombres_visibles(usuarios)
+  ausentes = []
+  pendientes = []
+  for nombre in usuarios:
+    respuesta = respuestas.get(nombre)
+    etiqueta = alias.get(nombre, str(nombre).split()[0])
+    if respuesta in {"NO", "BAJA_ADMIN"}:
+      ausentes.append(etiqueta)
+    elif respuesta != "SI":
+      pendientes.append(etiqueta)
+  return sorted(ausentes, key=str.casefold), sorted(pendientes, key=str.casefold)
+
+
+def mostrar_ausentes_y_pendientes_bolo(usuarios, registros):
+  if not usuarios:
+    return
+  ausentes, pendientes = resumen_nombres_respuestas_bolo(usuarios, registros)
+  texto_ausentes = "1 Safarer no puede asistir" if len(ausentes) == 1 else f"{len(ausentes)} Safarers no pueden asistir"
+  texto_pendientes = "1 Safarer pendiente de responder" if len(pendientes) == 1 else f"{len(pendientes)} Safarers pendientes de responder"
+  st.caption(f"🔴 {texto_ausentes}" + (f" · {', '.join(ausentes)}" if ausentes else ""))
+  st.caption(f"🟠 {texto_pendientes}" + (f" · {', '.join(pendientes)}" if pendientes else ""))
+
+
 @st.fragment(run_every="15s")
 def render_control_encuesta_en_vivo(encuesta_id, usuario_id, clave):
   """Mantiene los controles táctiles y su posición al actualizar la selección."""
   resultado = st.session_state.pop(f"_resultado_voto_{clave}", None)
+  ultima_lectura = st.session_state.get("_ultima_lectura_votos")
+  lectura_valida = bool(ultima_lectura and ultima_lectura[2])
   if resultado is None:
-    recargar_votos_sin_bloquear()
+    lectura_valida = recargar_votos_sin_bloquear()
+  if not usar_almacenamiento_google():
+    lectura_valida = "votos_historial" in st.session_state
   respuesta_actual = obtener_voto_usuario(encuesta_id, usuario_id)
   respuesta_visual = respuesta_actual if respuesta_actual in {"SI", "NO"} else ""
   mensaje, hubo_error = resultado or ("", False)
@@ -1929,6 +1959,9 @@ def render_control_encuesta_en_vivo(encuesta_id, usuario_id, clave):
   elif str(encuesta_id).startswith("bolo_"):
     st.caption(f"🟢 {confirmados} Safarers confirmados para este bolo")
     mostrar_confirmados_por_instrumento(personas)
+    if lectura_valida:
+      usuarios_activos = cargar_usuarios_seguro()
+      mostrar_ausentes_y_pendientes_bolo(usuarios_activos, df_votos.to_dict(orient="records"))
   elif str(encuesta_id).startswith("extra_"):
     st.caption(f"🟢 {confirmados} Safarers confirmados para este ensayo extraordinario")
     mostrar_confirmados_por_instrumento(personas)
@@ -3634,6 +3667,51 @@ def siguiente_bolo_confirmado(ahora):
   return None
 
 
+def bolos_pendientes_de_responder(actuaciones, usuario, fecha_actual):
+  """Identifica únicamente encuestas abiertas de bolos no pasados y sin respuesta."""
+  pendientes = []
+  vistos = set()
+  for bolo in actuaciones:
+    identificador = bolo.get("id")
+    estado = str(bolo.get("estado", "")).strip().upper()
+    if not identificador or identificador in vistos or estado not in {"CONFIRMADA", "EVALUACION", "STANDBY"}:
+      continue
+    fecha = bolo.get("fecha")
+    if isinstance(fecha, datetime.datetime):
+      fecha = fecha.date()
+    elif not isinstance(fecha, datetime.date):
+      try:
+        fecha = datetime.date.fromisoformat(str(fecha))
+      except (TypeError, ValueError):
+        continue
+    if fecha < fecha_actual:
+      continue
+    vistos.add(identificador)
+    if obtener_voto_usuario(f"bolo_{identificador}", usuario) not in {"SI", "NO", "BAJA_ADMIN"}:
+      pendientes.append(identificador)
+  return pendientes
+
+
+def mostrar_aviso_bolos_pendientes(usuario, ahora):
+  """No muestra recuentos si no se ha podido obtener una lectura válida de votos."""
+  if not usuario or not st.session_state.get("actuaciones"):
+    return
+  if usar_almacenamiento_google() and not recargar_votos_sin_bloquear():
+    return
+  if "votos_historial" not in st.session_state:
+    return
+  pendientes = bolos_pendientes_de_responder(st.session_state.actuaciones, usuario, ahora.date())
+  cantidad = len(pendientes)
+  if not cantidad:
+    return
+  texto = "Tienes 1 actuación pendiente de responder" if cantidad == 1 else f"Tienes {cantidad} actuaciones pendientes de responder"
+  with st.container(key="aviso_bolos_pendientes"):
+    if st.button(f"🥁 {texto} · RESPONDER AHORA ›", key="acceso_bolos_pendientes",
+                 type="primary", use_container_width=True):
+      st.session_state["_destino_recordatorio_safara"] = "Agenda & Bolos"
+      st.rerun()
+
+
 @st.fragment(run_every="15s")
 def mostrar_recordatorio_superior():
   programar_avisos_operativos()
@@ -3652,6 +3730,7 @@ def mostrar_recordatorio_superior():
       st.rerun()
   elif "actuaciones" not in st.session_state:
     st.session_state.actuaciones = cargar_actuaciones_desde_fuentes()
+  mostrar_aviso_bolos_pendientes(st.session_state.get("usuario_autenticado"), ahora)
   siguiente = siguiente_bolo_confirmado(ahora)
   if siguiente:
     fecha, _, bolo = siguiente
@@ -4203,6 +4282,11 @@ if seccion_activa == "Agenda & Bolos":
   )
 
   actuaciones_list = st.session_state.get("actuaciones", [])
+  # Mantén el orden original dentro de cada grupo y deja las pendientes arriba.
+  lectura_valida = recargar_votos_sin_bloquear() if usar_almacenamiento_google() else "votos_historial" in st.session_state
+  if lectura_valida:
+    pendientes_ids = set(bolos_pendientes_de_responder(actuaciones_list, usuario_actual, datetime.datetime.now(ZoneInfo("Europe/Madrid")).date()))
+    actuaciones_list = sorted(actuaciones_list, key=lambda ev: ev.get("id") not in pendientes_ids)
 
   if not actuaciones_list:
     st.info("No hay actuaciones o bolos registrados por ahora.")

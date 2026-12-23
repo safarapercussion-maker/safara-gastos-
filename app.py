@@ -2726,6 +2726,35 @@ def cerrar_sesion_navegador():
   st.session_state.usuario_autenticado = None
 
 
+def solicitar_verificacion_correo(nombre, datos, storage, token):
+  """Usa el flujo de verificación autenticado desde el perfil o el aviso inicial."""
+  try:
+    config = CorreoGastosConfig.from_secrets(st.secrets)
+    entrega = preparar_enlace(storage, datos.get("email"), nombre=nombre, sesion=token) if config else None
+  except (SupabaseStorageOperationError, AttributeError, TypeError, ValueError, RuntimeError):
+    entrega = None
+  if entrega:
+    obtener_ejecutor_correo_gastos().submit(enviar_enlace, config, entrega)
+    st.success("Aviso de verificación programado. Revisa tu correo y abre el enlace en los próximos 15 minutos. Si caduca, puedes solicitar otro.")
+  else:
+    st.warning("No se pudo enviar el enlace. Comprueba el correo de tu perfil o inténtalo más tarde.")
+
+
+def mostrar_aviso_verificacion_correo(nombre):
+  datos = cargar_usuarios_seguro().get(nombre, {})
+  if not datos or datos.get("correo_verificado"):
+    return
+  storage = almacenamiento_sesiones_navegador()
+  token = session_token_hash(st.session_state.get("token_sesion_servidor", ""))
+  with st.container(key="aviso_verificacion_correo"):
+    st.warning("✉️ **¡Verifica tu correo!** Es necesario para recibir las invitaciones al calendario de las actuaciones y los avisos de Safara. No necesitas registrarte de nuevo ni repetir tus votos.")
+    if storage is None or not token or not datos.get("password_hash"):
+      st.caption("Vuelve a iniciar sesión para verificar tu correo con seguridad.")
+      return
+    if st.button("VERIFICAR MI CORREO", key="verificar_correo_inicio", type="primary", use_container_width=True):
+      solicitar_verificacion_correo(nombre, datos, storage, token)
+
+
 def mostrar_perfil_personal(nombre):
   from safara_perfil_visual import abrir_perfil, presentar_datos
   if not abrir_perfil(st):
@@ -2748,16 +2777,7 @@ def mostrar_perfil_personal(nombre):
     if datos.get("correo_verificado"):
       st.success("Correo verificado. Recuperación y avisos de calendario habilitados.")
     if not datos.get("correo_verificado") and st.button("Verificar mi correo para recuperar el acceso"):
-      config = CorreoGastosConfig.from_secrets(st.secrets)
-      try:
-        entrega = preparar_enlace(storage, datos.get("email"), nombre=nombre, sesion=token) if config else None
-      except SupabaseStorageOperationError:
-        entrega = None
-      if entrega:
-        obtener_ejecutor_correo_gastos().submit(enviar_enlace, config, entrega)
-        st.success("Aviso de verificación programado. Revisa tu correo y abre el enlace en los próximos 15 minutos.")
-      else:
-        st.warning("No se pudo enviar el enlace. Comprueba el correo de tu perfil o inténtalo más tarde.")
+      solicitar_verificacion_correo(nombre, datos, storage, token)
     with st.form("perfil_cambio_clave", clear_on_submit=True):
       actual = st.text_input("Contraseña actual", type="password", max_chars=128, autocomplete="current-password")
       nueva = st.text_input("Nueva contraseña", type="password", max_chars=128, autocomplete="new-password")
@@ -3788,6 +3808,7 @@ with st.container(key="cabecera_safara"):
       st.session_state.mostrar_recuperacion = False
       st.rerun()
 
+mostrar_aviso_verificacion_correo(usuario_actual)
 mostrar_perfil_personal(usuario_actual)
 mostrar_recordatorio_superior()
 
@@ -3983,8 +4004,6 @@ if seccion_activa == "Nuestras Movidas":
 
   ahora_semana = datetime.datetime.now(ZoneInfo("Europe/Madrid"))
   mostrar_ensayos_extraordinarios(usuario_actual, ahora_semana)
-  if not st.session_state.usuarios_registrados.get(usuario_actual, {}).get("correo_verificado"):
-    st.caption("Verifica tu correo en Mi perfil para recibir invitaciones al calendario, avisos y recuperar el acceso.")
   ensayo_info = resolver_ensayo_actual(ahora_semana)
   ensayo_visible = resolver_ensayo_actual(ahora_semana, recordatorio=True)
   url_maps = UBICACIONES_ENSAYO.get(ensayo_visible["ubicacion_nombre"])

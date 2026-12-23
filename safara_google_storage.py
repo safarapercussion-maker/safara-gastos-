@@ -45,7 +45,6 @@ SHEET_SCHEMA: dict[str, list[str]] = {
 # Se excluyen contraseñas, hashes, fecha de nacimiento, teléfonos y códigos.
 REPORT_SCHEMA: dict[str, list[str]] = {
     "Informe Socios": ["Nombre", "Rol", "Instrumento", "Activo desde"],
-    "Informe Invitaciones": ["Emitida por", "Creada", "Caduca", "Usada por", "Usada el"],
     "Informe Votos": ["Encuesta", "Ciclo", "Persona", "Respuesta", "Actualizado"],
     "Informe Actuaciones": ["ID", "Título", "Fecha", "Hora", "Lugar", "Estado"],
     "Informe Gastos": ["Referencia", "ID", "Fecha", "Persona", "Concepto", "Importe", "Estado", "Ticket"],

@@ -25,10 +25,14 @@ jobs:
           queries = next(n.value for n in fn.body if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "queries" for t in n.targets))
           schema = ast.literal_eval(schema)
           queries = ast.literal_eval(queries)
-          expected = {"Informe Socios", "Informe Votos", "Informe Actuaciones", "Informe Gastos", "Informe Caja"}
+          expected = {"Informe Socios", "Informe Votos", "Informe Actuaciones", "Informe Gastos", "Informe Caja", "Votos Actuaciones", "Votos Ensayos", "Votos Cenas"}
           assert set(queries) == expected
           assert set(schema) == expected | {"Informe Sincronización"}
           assert all(schema.values())
           assert "Informe Invitaciones" not in schema
-          print("OK: seis informes activos; sin cambios en datos históricos ni altas")
+          for name in ("Votos Actuaciones", "Votos Ensayos", "Votos Cenas"):
+              assert {"Fecha", "Persona", "Respuesta", "Votado el"}.issubset(schema[name])
+              assert "safara.votos" in queries[name]
+              assert "Europe/Madrid" in queries[name]
+          print("OK: informes originales y tres vistas separadas; sin cambio en las tablas")
           PY

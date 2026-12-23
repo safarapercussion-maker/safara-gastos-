@@ -46,6 +46,9 @@ SHEET_SCHEMA: dict[str, list[str]] = {
 REPORT_SCHEMA: dict[str, list[str]] = {
     "Informe Socios": ["Nombre", "Rol", "Instrumento", "Activo desde"],
     "Informe Votos": ["Encuesta", "Ciclo", "Persona", "Respuesta", "Actualizado"],
+    "Votos Actuaciones": ["Actuación", "Fecha", "Estado", "Persona", "Instrumento", "Respuesta", "Votado el", "ID Encuesta"],
+    "Votos Ensayos": ["Ensayo", "Fecha", "Persona", "Instrumento", "Respuesta", "Votado el", "Ciclo", "ID Encuesta"],
+    "Votos Cenas": ["Cena", "Fecha", "Persona", "Respuesta", "Votado el", "Ciclo"],
     "Informe Actuaciones": ["ID", "Título", "Fecha", "Hora", "Lugar", "Estado"],
     "Informe Gastos": ["Referencia", "ID", "Fecha", "Persona", "Concepto", "Importe", "Estado", "Ticket"],
     "Informe Caja": ["Concepto", "Importe", "Actualizado"],

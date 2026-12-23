@@ -34,5 +34,8 @@ jobs:
               assert {"Fecha", "Persona", "Respuesta", "Votado el"}.issubset(schema[name])
               assert "safara.votos" in queries[name]
               assert "Europe/Madrid" in queries[name]
-          print("OK: informes originales y tres vistas separadas; sin cambio en las tablas")
+          assert schema["Informe Actuaciones"][-2:] == ["Importe (€)", "Tipo de importe"]
+          for palabra in ("importe is null", "Confirmado", "Propuesto", "Anulado"):
+              assert palabra in queries["Informe Actuaciones"]
+          print("OK: informes, importes de actuaciones y vistas de votos; sin cambio en las tablas")
           PY

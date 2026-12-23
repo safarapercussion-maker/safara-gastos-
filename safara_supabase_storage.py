@@ -1698,6 +1698,105 @@ class SupabaseSafaraStorage:
             "Informe Votos": """select v.encuesta_id as \"Encuesta\", v.ciclo_id as \"Ciclo\", u.nombre as \"Persona\",
                 v.respuesta as \"Respuesta\", v.actualizado_en as \"Actualizado\" from safara.votos v
                 join safara.usuarios u on u.id=v.usuario_id order by v.actualizado_en desc""",
+            "Votos Actuaciones": """select coalesce(a.titulo, 'Actuación histórica ('||v.encuesta_id||')') as "Actuación", (a.fecha-date '1899-12-30') as "Fecha", coalesce(a.estado,'HISTÓRICA') as "Estado", u.nombre as "Persona", u.instrumento as "Instrumento", case when b.usuario_id is not null then 'BAJA ADMIN' when v.respuesta='SI' then 'SÍ' when v.respuesta='NO' then 'NO' else v.respuesta end as "Respuesta", extract(epoch from (v.actualizado_en at time zone 'Europe/Madrid') - timestamp '1899-12-30 00:00:00')/86400 as "Votado el", v.encuesta_id as "ID Encuesta" from safara.votos v join safara.usuarios u on u.id=v.usuario_id left join safara.actuaciones a on v.encuesta_id='bolo_'||a.id::text left join safara.bajas_actuacion b on b.actuacion_id=a.id and b.usuario_id=u.id where v.ciclo_id='BOLO_PERMANENTE' and v.encuesta_id like 'bolo_%' order by a.fecha desc nulls last, a.titulo, lower(u.nombre)""",
+            "Votos Ensayos": """select case when v.encuesta_id='ensayo_proximo' then 'Ensayo semanal' else coalesce(e.titulo,'Ensayo extraordinario ('||v.encuesta_id||')') end as "Ensayo", (case when v.encuesta_id='ensayo_proximo' then coalesce(h.fecha,p.lunes+4,case when v.ciclo_id ~ '^[0-9]{4}-W[0-9]{2} """select id as \"ID\", titulo as \"Título\", fecha as \"Fecha\", hora as \"Hora\",
+                lugar as \"Lugar\", estado as \"Estado\" from safara.actuaciones order by fecha, id""",
+            "Informe Gastos": """select g.referencia_anual as \"Referencia\", g.id as \"ID\", g.fecha as \"Fecha\", u.nombre as \"Persona\", g.concepto as \"Concepto\",
+                g.importe as \"Importe\", g.estado_reembolso as \"Estado\", coalesce(g.enlace_ticket, '') as \"Ticket\"
+                from safara.gastos g join safara.usuarios u on u.id=g.usuario_id order by g.fecha desc, g.id desc""",
+            "Informe Caja": """select 'Saldo de caja' as \"Concepto\", valor as \"Importe\", actualizado_en as \"Actualizado\"
+                from safara.caja where clave='saldo_caja'""",
+        }
+        def callback(cursor):
+            result: dict[str, list[dict[str, Any]]] = {}
+            for title, query in queries.items():
+                cursor.execute(query)
+                rows = list(cursor.fetchall())
+                for row in rows:
+                    for key, value in list(row.items()):
+                        if isinstance(value, Decimal):
+                            row[key] = float(value)
+                        elif isinstance(value, (dt.datetime, dt.date)):
+                            row[key] = value.isoformat()
+                result[title] = rows
+            return result
+        return self._run(callback)
+
+    def obtener_archivo_financiero(self) -> dict[str, list[dict[str, Any]]]:
+        """Devuelve solo la información necesaria para copias administrativas y fiscales."""
+        reports = self.obtener_informes_google()
+        def callback(cursor):
+            cursor.execute(
+                """select a.fecha_hora as "Fecha", a.evento as "Evento",
+                          coalesce(u.nombre, '') as "Persona", a.detalle as "Detalle"
+                   from safara.auditoria a
+                   left join safara.usuarios u on u.id=a.usuario_id
+                   order by a.fecha_hora desc, a.id desc
+                   limit 1000"""
+            )
+            rows = list(cursor.fetchall())
+            for row in rows:
+                for key, value in list(row.items()):
+                    if isinstance(value, (dt.datetime, dt.date)):
+                        row[key] = value.isoformat()
+            return rows
+        return {
+            "gastos": reports["Informe Gastos"],
+            "caja": reports["Informe Caja"],
+            "actuaciones": reports["Informe Actuaciones"],
+            "auditoria": self._run(callback),
+        }
+
+ then to_date(v.ciclo_id||'-5','IYYY-"W"IW-ID') end) else e.fecha end-date '1899-12-30') as "Fecha", u.nombre as "Persona", u.instrumento as "Instrumento", case when v.respuesta='SI' then 'SÍ' when v.respuesta='NO' then 'NO' else v.respuesta end as "Respuesta", extract(epoch from (v.actualizado_en at time zone 'Europe/Madrid') - timestamp '1899-12-30 00:00:00')/86400 as "Votado el", v.ciclo_id as "Ciclo", v.encuesta_id as "ID Encuesta" from safara.votos v join safara.usuarios u on u.id=v.usuario_id left join safara.ensayos_historial h on h.ciclo_id=v.ciclo_id and v.encuesta_id='ensayo_proximo' left join safara.ensayos_planificacion p on p.ciclo_id=v.ciclo_id and v.encuesta_id='ensayo_proximo' left join safara.ensayos_extraordinarios e on v.encuesta_id='extra_'||e.id::text where v.encuesta_id='ensayo_proximo' or (v.ciclo_id='EXTRAORDINARIO' and v.encuesta_id like 'extra_%') order by "Fecha" desc nulls last, "Ensayo", lower(u.nombre)""",
+            "Votos Cenas": """select 'Cena semanal' as "Cena", (coalesce(h.fecha,p.lunes+4,case when v.ciclo_id ~ '^[0-9]{4}-W[0-9]{2} """select id as \"ID\", titulo as \"Título\", fecha as \"Fecha\", hora as \"Hora\",
+                lugar as \"Lugar\", estado as \"Estado\" from safara.actuaciones order by fecha, id""",
+            "Informe Gastos": """select g.referencia_anual as \"Referencia\", g.id as \"ID\", g.fecha as \"Fecha\", u.nombre as \"Persona\", g.concepto as \"Concepto\",
+                g.importe as \"Importe\", g.estado_reembolso as \"Estado\", coalesce(g.enlace_ticket, '') as \"Ticket\"
+                from safara.gastos g join safara.usuarios u on u.id=g.usuario_id order by g.fecha desc, g.id desc""",
+            "Informe Caja": """select 'Saldo de caja' as \"Concepto\", valor as \"Importe\", actualizado_en as \"Actualizado\"
+                from safara.caja where clave='saldo_caja'""",
+        }
+        def callback(cursor):
+            result: dict[str, list[dict[str, Any]]] = {}
+            for title, query in queries.items():
+                cursor.execute(query)
+                rows = list(cursor.fetchall())
+                for row in rows:
+                    for key, value in list(row.items()):
+                        if isinstance(value, Decimal):
+                            row[key] = float(value)
+                        elif isinstance(value, (dt.datetime, dt.date)):
+                            row[key] = value.isoformat()
+                result[title] = rows
+            return result
+        return self._run(callback)
+
+    def obtener_archivo_financiero(self) -> dict[str, list[dict[str, Any]]]:
+        """Devuelve solo la información necesaria para copias administrativas y fiscales."""
+        reports = self.obtener_informes_google()
+        def callback(cursor):
+            cursor.execute(
+                """select a.fecha_hora as "Fecha", a.evento as "Evento",
+                          coalesce(u.nombre, '') as "Persona", a.detalle as "Detalle"
+                   from safara.auditoria a
+                   left join safara.usuarios u on u.id=a.usuario_id
+                   order by a.fecha_hora desc, a.id desc
+                   limit 1000"""
+            )
+            rows = list(cursor.fetchall())
+            for row in rows:
+                for key, value in list(row.items()):
+                    if isinstance(value, (dt.datetime, dt.date)):
+                        row[key] = value.isoformat()
+            return rows
+        return {
+            "gastos": reports["Informe Gastos"],
+            "caja": reports["Informe Caja"],
+            "actuaciones": reports["Informe Actuaciones"],
+            "auditoria": self._run(callback),
+        }
+
+ then to_date(v.ciclo_id||'-5','IYYY-"W"IW-ID') end)-date '1899-12-30') as "Fecha", u.nombre as "Persona", case when v.respuesta='SI' then 'SÍ' when v.respuesta='NO' then 'NO' else v.respuesta end as "Respuesta", extract(epoch from (v.actualizado_en at time zone 'Europe/Madrid') - timestamp '1899-12-30 00:00:00')/86400 as "Votado el", v.ciclo_id as "Ciclo" from safara.votos v join safara.usuarios u on u.id=v.usuario_id left join safara.ensayos_historial h on h.ciclo_id=v.ciclo_id left join safara.ensayos_planificacion p on p.ciclo_id=v.ciclo_id where v.encuesta_id='cena_proxima' order by "Fecha" desc nulls last, lower(u.nombre)""",
             "Informe Actuaciones": """select id as \"ID\", titulo as \"Título\", fecha as \"Fecha\", hora as \"Hora\",
                 lugar as \"Lugar\", estado as \"Estado\" from safara.actuaciones order by fecha, id""",
             "Informe Gastos": """select g.referencia_anual as \"Referencia\", g.id as \"ID\", g.fecha as \"Fecha\", u.nombre as \"Persona\", g.concepto as \"Concepto\",

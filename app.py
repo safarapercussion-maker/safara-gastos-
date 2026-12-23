@@ -69,6 +69,7 @@ from safara_altas import (
     reservar_acceso, solicitud_para_activar, verificar_correo,
 )
 from safara_poll_display import agrupar_por_instrumento, nombres_visibles
+from safara_puntuacion import obtener_puntuacion_asistencia as consultar_puntuacion_asistencia
 import safara_operativa as operativa
 from safara_production import conexion_de_produccion_valida
 from safara_session_persistence import (
@@ -1517,7 +1518,7 @@ def cargar_puntuacion_asistencia_remota(_storage):
   un estado neutro y el llamador conserva la última lectura válida.
   """
   try:
-    return {"disponible": True, "puntos": _storage.obtener_puntuacion_asistencia()}
+    return {"disponible": True, "puntos": consultar_puntuacion_asistencia(_storage)}
   except Exception:
     # La excepción queda contenida dentro de la caché de Streamlit. No se
     # expone información técnica y la siguiente lectura se reintentará pronto.
@@ -3789,8 +3790,8 @@ def mostrar_puntuacion_safarers(usuario):
     return
   lectura = cargar_puntuacion_asistencia_remota(storage)
   if lectura.get("disponible"):
-    st.session_state.puntuacion_asistencia_ultima = lectura["puntos"]
-  puntos = st.session_state.get("puntuacion_asistencia_ultima", [])
+    st.session_state.puntuacion_asistencia_ultima_2027 = lectura["puntos"]
+  puntos = st.session_state.get("puntuacion_asistencia_ultima_2027", [])
   if not puntos:
     st.caption("La puntuación se está actualizando." if not lectura.get("disponible") else "Todavía no hay puntos para mostrar.")
     return

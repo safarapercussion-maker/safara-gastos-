@@ -37,5 +37,16 @@ jobs:
           assert schema["Informe Actuaciones"][-2:] == ["Importe (€)", "Tipo de importe"]
           for palabra in ("importe is null", "Confirmado", "Propuesto", "Anulado"):
               assert palabra in queries["Informe Actuaciones"]
-          print("OK: informes, importes de actuaciones y vistas de votos; sin cambio en las tablas")
+          scorefn = next(n for n in ast.walk(base) if isinstance(n, ast.FunctionDef) and n.name == "obtener_puntuacion_asistencia")
+          score = next(n.value for n in ast.walk(scorefn) if isinstance(n, ast.Constant) and isinstance(n.value, str) and "with semana as" in n.value)
+          assert "v.actualizado_en >= c.activada_en" in score
+          assert "v.encuesta_id <> 'ensayo_proximo' or (" in score
+          assert "v.ciclo_id >= '2027-W01'" in score
+          assert "2027-01-04 08:00:00+01" in score
+          assert "2 * count(*)" in score and "starts_with(v.encuesta_id, 'bolo_')" in score
+          assert "2027-W01" in queries["Votos Ensayos"]
+          assert "2027-W01" not in queries["Votos Cenas"] and "2027-W01" not in queries["Votos Actuaciones"]
+          historyfn = next(n for n in ast.walk(base) if isinstance(n, ast.FunctionDef) and n.name == "obtener_historial_ensayos")
+          assert any(isinstance(n, ast.Constant) and isinstance(n.value, str) and "where h.fecha >= date '2027-01-04'" in n.value for n in ast.walk(historyfn))
+          print("OK: ensayos desde enero; puntuación de bolos y demás informes conservados")
           PY

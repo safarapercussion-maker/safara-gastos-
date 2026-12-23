@@ -1,0 +1,69 @@
+name: Validar aviso de bolos pendientes
+on:
+  pull_request:
+    paths:
+      - app.py
+      - .github/workflows/aviso-bolos-pendientes.yml
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Compilar y probar recuento individual y navegación
+        run: |
+          python -m py_compile app.py
+          python - <<'PY'
+          import ast
+          import datetime
+          from unittest.mock import Mock, MagicMock
+
+          tree = ast.parse(open("app.py", encoding="utf-8").read())
+          fn_names = {"bolos_pendientes_de_responder", "mostrar_aviso_bolos_pendientes"}
+          subset = ast.Module(body=[node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in fn_names], type_ignores=[])
+          assert len(subset.body) == 2
+
+          class State(dict):
+              __getattr__ = dict.__getitem__
+
+          hoy = datetime.date(2026, 12, 23)
+          actos = [
+              {"id": 1, "fecha": "2027-01-05", "estado": "CONFIRMADA"},
+              {"id": 2, "fecha": datetime.date(2027, 6, 19), "estado": "EVALUACION"},
+              {"id": 3, "fecha": "2027-07-24", "estado": "STANDBY"},
+              {"id": 4, "fecha": "2027-07-24", "estado": "ANULADA"},
+              {"id": 5, "fecha": "2026-12-22", "estado": "CONFIRMADA"},
+              {"id": 6, "fecha": "inválida", "estado": "EVALUACION"},
+              {"id": 7, "fecha": "2027-01-05", "estado": "CONFIRMADA"},
+              {"id": 1, "fecha": "2027-01-05", "estado": "CONFIRMADA"},
+          ]
+          votos = {("A", "bolo_1"): "SI", ("A", "bolo_2"): "NO", ("A", "bolo_7"): "BAJA_ADMIN",
+                   ("B", "bolo_3"): "SI"}
+          st = MagicMock()
+          st.session_state = State(actuaciones=actos, votos_historial=object())
+          st.button.return_value = False
+          lectura = Mock(return_value=True)
+          env = dict(datetime=datetime, st=st, obtener_voto_usuario=lambda bolo, usuario: votos.get((usuario, bolo)),
+                     usar_almacenamiento_google=lambda: True, recargar_votos_sin_bloquear=lectura)
+          exec(compile(subset, "aviso.py", "exec"), env)
+          contar = env["bolos_pendientes_de_responder"]
+          aviso = env["mostrar_aviso_bolos_pendientes"]
+          assert contar(actos, "A", hoy) == [3]
+          assert contar(actos, "B", hoy) == [1, 2, 7]
+          aviso("A", datetime.datetime.combine(hoy, datetime.time()))
+          assert "1 actuación pendiente" in st.button.call_args.args[0]
+          st.button.return_value = True
+          aviso("B", datetime.datetime.combine(hoy, datetime.time()))
+          assert "3 actuaciones pendientes" in st.button.call_args.args[0]
+          assert st.session_state["_destino_recordatorio_safara"] == "Agenda & Bolos"
+          st.rerun.assert_called_once()
+          votos[("A", "bolo_3")] = "SI"
+          st.reset_mock()
+          aviso("A", datetime.datetime.combine(hoy, datetime.time()))
+          st.button.assert_not_called()
+          lectura.return_value = False
+          aviso("B", datetime.datetime.combine(hoy, datetime.time()))
+          st.button.assert_not_called()
+          print("OK: recuento individual, navegación, exclusiones, desaparición y lectura fallida")
+          PY

@@ -4,6 +4,8 @@ on:
     paths:
       - safara_google_storage.py
       - safara_supabase_storage.py
+      - safara_puntuacion.py
+      - app.py
       - .github/workflows/informes-google.yml
 permissions:
   contents: read
@@ -14,7 +16,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Compilar y comprobar catálogo
         run: |
-          python -m py_compile safara_google_storage.py safara_supabase_storage.py
+          python -m py_compile safara_google_storage.py safara_supabase_storage.py safara_puntuacion.py app.py
           python - <<'PY'
           import ast
           from pathlib import Path
@@ -37,7 +39,8 @@ jobs:
           assert schema["Informe Actuaciones"][-2:] == ["Importe (€)", "Tipo de importe"]
           for palabra in ("importe is null", "Confirmado", "Propuesto", "Anulado"):
               assert palabra in queries["Informe Actuaciones"]
-          scorefn = next(n for n in ast.walk(base) if isinstance(n, ast.FunctionDef) and n.name == "obtener_puntuacion_asistencia")
+          puntuacion = ast.parse(Path("safara_puntuacion.py").read_text())
+          scorefn = next(n for n in ast.walk(puntuacion) if isinstance(n, ast.FunctionDef) and n.name == "obtener_puntuacion_asistencia")
           score = next(n.value for n in ast.walk(scorefn) if isinstance(n, ast.Constant) and isinstance(n.value, str) and "with semana as" in n.value)
           assert "v.actualizado_en >= c.activada_en" in score
           assert "v.encuesta_id <> 'ensayo_proximo' or (" in score
@@ -48,5 +51,17 @@ jobs:
           assert "2027-W01" not in queries["Votos Cenas"] and "2027-W01" not in queries["Votos Actuaciones"]
           historyfn = next(n for n in ast.walk(base) if isinstance(n, ast.FunctionDef) and n.name == "obtener_historial_ensayos")
           assert any(isinstance(n, ast.Constant) and isinstance(n.value, str) and "where h.fecha >= date '2027-01-04'" in n.value for n in ast.walk(historyfn))
-          print("OK: ensayos desde enero; puntuación de bolos y demás informes conservados")
+          app = Path("app.py").read_text()
+          assert "consultar_puntuacion_asistencia(_storage)" in app
+          assert "puntuacion_asistencia_ultima_2027" in app
+          from safara_puntuacion import obtener_puntuacion_asistencia
+          from unittest.mock import Mock
+          cursor = Mock()
+          cursor.fetchall.return_value = [{"nombre":"Ejemplo","ensayos":0,"actuaciones":5,"puntos":10,"semanas":[6,0,2,2]}]
+          storage = Mock()
+          storage._run.side_effect = lambda callback: callback(cursor)
+          result = obtener_puntuacion_asistencia(storage)
+          assert result[0]["puntos"] == 10 and result[0]["ensayos"] == 0
+          assert "2027-W01" in cursor.execute.call_args.args[0]
+          print("OK: nueva lectura de la pantalla, ensayos desde enero y resto conservado")
           PY

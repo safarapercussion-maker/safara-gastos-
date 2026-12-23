@@ -19,11 +19,12 @@ jobs:
           import datetime
           from unittest.mock import Mock, MagicMock
           from safara_poll_display import nombres_visibles
+          from html import escape
 
           tree = ast.parse(open("app.py", encoding="utf-8").read())
-          fn_names = {"bolos_pendientes_de_responder", "mostrar_aviso_bolos_pendientes", "resumen_nombres_respuestas_bolo", "mostrar_ausentes_y_pendientes_bolo"}
+          fn_names = {"bolos_pendientes_de_responder", "mostrar_aviso_bolos_pendientes", "resumen_nombres_respuestas_bolo", "mostrar_ausentes_y_pendientes_bolo", "texto_recordatorio_bolo"}
           subset = ast.Module(body=[node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in fn_names], type_ignores=[])
-          assert len(subset.body) == 4
+          assert len(subset.body) == 5
 
           class State(dict):
               __getattr__ = dict.__getitem__
@@ -45,7 +46,7 @@ jobs:
           st.session_state = State(actuaciones=actos, votos_historial=object())
           st.button.return_value = False
           lectura = Mock(return_value=True)
-          env = dict(datetime=datetime, st=st, nombres_visibles=nombres_visibles, obtener_voto_usuario=lambda bolo, usuario: votos.get((usuario, bolo)),
+          env = dict(datetime=datetime, st=st, nombres_visibles=nombres_visibles, escapar_html=escape, obtener_voto_usuario=lambda bolo, usuario: votos.get((usuario, bolo)),
                      usar_almacenamiento_google=lambda: True, recargar_votos_sin_bloquear=lectura)
           exec(compile(subset, "aviso.py", "exec"), env)
           contar = env["bolos_pendientes_de_responder"]
@@ -75,5 +76,13 @@ jobs:
           assert "🔴 2 Safarers no pueden asistir · Diego, María G." in st.caption.call_args_list[0].args[0]
           assert "🟠 2 Safarers pendientes de responder · Andrea, María B." in st.caption.call_args_list[1].args[0]
           assert "Rosi" not in str(st.caption.call_args_list)
-          print("OK: recuento individual, navegación, exclusiones, desaparición, lectura fallida y nombres sin apellidos")
+          texto = env["texto_recordatorio_bolo"]
+          bolo = {"titulo": "Cabalgata de Reyes", "hora": "17:30h", "lugar": "Ansoáin"}
+          ahora = datetime.datetime(2026, 12, 24, 0, 0)
+          tarjeta = texto(datetime.date(2027, 1, 5), ahora, bolo)
+          assert "12 días" in tarjeta and "Ansoáin" in tarjeta and "05/01/2027" in tarjeta and "17:30h" in tarjeta
+          assert "¡Mañana!" in texto(datetime.date(2026, 12, 25), ahora, bolo)
+          assert "¡Es hoy!" in texto(ahora.date(), ahora, bolo)
+          assert "Ubicación por confirmar" in texto(ahora.date(), ahora, {})
+          print("OK: avisos, resumen de respuestas y tarjeta con cuenta atrás")
           PY

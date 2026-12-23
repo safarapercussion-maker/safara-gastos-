@@ -1695,10 +1695,6 @@ class SupabaseSafaraStorage:
         queries = {
             "Informe Socios": """select nombre as \"Nombre\", rol as \"Rol\", instrumento as \"Instrumento\",
                 creado_en::date as \"Activo desde\" from safara.usuarios where activo order by lower(nombre)""",
-            "Informe Invitaciones": """select em.nombre as \"Emitida por\", i.creado_en as \"Creada\", i.caduca_en as \"Caduca\",
-                coalesce(us.nombre, '') as \"Usada por\", coalesce(i.usado_en::text, '') as \"Usada el\"
-                from safara.invitaciones i join safara.usuarios em on em.id=i.emitido_por
-                left join safara.usuarios us on us.id=i.usado_por order by i.creado_en desc""",
             "Informe Votos": """select v.encuesta_id as \"Encuesta\", v.ciclo_id as \"Ciclo\", u.nombre as \"Persona\",
                 v.respuesta as \"Respuesta\", v.actualizado_en as \"Actualizado\" from safara.votos v
                 join safara.usuarios u on u.id=v.usuario_id order by v.actualizado_en desc""",

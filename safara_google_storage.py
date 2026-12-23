@@ -49,7 +49,7 @@ REPORT_SCHEMA: dict[str, list[str]] = {
     "Votos Actuaciones": ["Actuación", "Fecha", "Estado", "Persona", "Instrumento", "Respuesta", "Votado el", "ID Encuesta"],
     "Votos Ensayos": ["Ensayo", "Fecha", "Persona", "Instrumento", "Respuesta", "Votado el", "Ciclo", "ID Encuesta"],
     "Votos Cenas": ["Cena", "Fecha", "Persona", "Respuesta", "Votado el", "Ciclo"],
-    "Informe Actuaciones": ["ID", "Título", "Fecha", "Hora", "Lugar", "Estado"],
+    "Informe Actuaciones": ["ID", "Título", "Fecha", "Hora", "Lugar", "Estado", "Importe (€)"],
     "Informe Gastos": ["Referencia", "ID", "Fecha", "Persona", "Concepto", "Importe", "Estado", "Ticket"],
     "Informe Caja": ["Concepto", "Importe", "Actualizado"],
     "Informe Sincronización": ["Estado", "Última actualización", "Origen"],
@@ -481,6 +481,8 @@ class GoogleSafaraStorage:
                     self._formatear_columna_euro(worksheet, "F2:F")
                 elif sheet_name == "Informe Caja":
                     self._formatear_columna_euro(worksheet, "B2:B")
+                elif sheet_name == "Informe Actuaciones":
+                    self._formatear_columna_euro(worksheet, "G2:G")
 
             # La hoja original de Gastos es una consulta administrativa, no una
             # segunda base de datos. Se reconstruye siempre desde el informe de

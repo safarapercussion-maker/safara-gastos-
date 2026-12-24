@@ -172,7 +172,7 @@ def crear_mensaje(config, fila):
         mensaje["Subject"] = asunto
         mensaje.set_content(contenido)
     elif tipo == TIPO_RECORDATORIO_BOLOS:
-        asunto, contenido = texto_recordatorio(datos["titulos"], APP)
+        asunto, contenido = texto_recordatorio(datos["titulos"], APP, datos.get("nombre", ""))
         mensaje["Subject"] = asunto
         mensaje.set_content(contenido)
     elif tipo == "semanal":

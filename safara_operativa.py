@@ -14,7 +14,9 @@ from concurrent.futures import ThreadPoolExecutor
 from email.message import EmailMessage
 
 from safara_correo_gastos import DESTINO_SAFARA
-from safara_avisos_bolos import TIPO_AVISO_BOLO, encolar_nuevos_bolos, texto_aviso
+from safara_avisos_bolos import (TIPO_AVISO_BOLO, TIPO_RECORDATORIO_BOLOS,
+                                 encolar_nuevos_bolos, encolar_recordatorios_bolos,
+                                 texto_aviso, texto_recordatorio)
 from safara_ensayos import ZONA_HORARIA, informacion_ensayo
 
 logger = logging.getLogger(__name__)
@@ -153,6 +155,10 @@ def crear_mensaje(config, fila):
         asunto, contenido = texto_aviso(datos["titulo"], datos.get("frase"), APP)
         mensaje["Subject"] = asunto
         mensaje.set_content(contenido)
+    elif tipo == TIPO_RECORDATORIO_BOLOS:
+        asunto, contenido = texto_recordatorio(datos["titulos"], APP)
+        mensaje["Subject"] = asunto
+        mensaje.set_content(contenido)
     elif tipo == "semanal":
         mensaje["Subject"] = "SAFARA · ¡Ya puedes votar ensayo y cena!"
         mensaje.set_content(f"¡Safarers! Ya están abiertas las dos encuestas de esta semana.\n"
@@ -196,6 +202,14 @@ def reconciliar(database, ahora=None):
             logger.warning("No se pudo preparar el aviso de nuevo bolo")
         finally:
             cursor.execute("release savepoint aviso_bolo_nuevo")
+        cursor.execute("savepoint recordatorio_bolos")
+        try:
+            encolar_recordatorios_bolos(cursor, local, local.date(), _encolar)
+        except Exception:
+            cursor.execute("rollback to savepoint recordatorio_bolos")
+            logger.warning("No se pudo preparar el recordatorio de bolos")
+        finally:
+            cursor.execute("release savepoint recordatorio_bolos")
 
         cursor.execute("""update safara.avisos_operativos q set estado='OBSOLETO'
             where q.estado in ('PENDIENTE','ERROR') and (
@@ -310,6 +324,8 @@ def reservar_aviso(database, intento):
              select q.grupo,q.version from safara.avisos_operativos q
              where (q.estado in ('PENDIENTE','ERROR') or (q.estado='ENVIANDO' and q.reserva_hasta<now()))
                and q.proximo_intento<=now()
+               and (q.tipo<>'recordatorio_bolos' or
+                  extract(hour from now() at time zone 'Europe/Madrid') between 10 and 19)
                and not exists(select 1 from safara.avisos_operativos anterior
                    where anterior.grupo=q.grupo and anterior.version<q.version
                      and anterior.estado='ENVIANDO' and anterior.reserva_hasta>=now())

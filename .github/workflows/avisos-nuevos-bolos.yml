@@ -78,6 +78,10 @@ jobs:
           assert "q.datos->'ids'" in sql
           assert dt.timedelta(days=7) == ahora.replace(hour=9)-cursor.execute.call_args_list[1].args[1][0]
           op = Path("safara_operativa.py").read_text()
+          assert "VERSION_GESTOR_AVISOS = \"2026-12-24-v2\"" in op
+          app = Path("app.py").read_text()
+          assert 'obtener_gestor_avisos_operativos_v2("2026-12-24-v2")' in app
+          assert "importlib.reload(operativa)" in app
           assert "between 9 and 19" in op
           assert "savepoint aviso_bolo_nuevo" in op and "savepoint recordatorio_bolos" in op
           assert 'elif tipo == TIPO_RECORDATORIO_BOLOS:' in op

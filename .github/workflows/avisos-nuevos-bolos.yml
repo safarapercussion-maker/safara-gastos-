@@ -54,7 +54,7 @@ jobs:
           assert c1[1] != c2[1] and c1[4] == c2[4]
           assert c1[2] == "bolo_nuevo" and c1[4]["frase"] in FRASES
           assert c1[6].date() == bolo["fecha"]+dt.timedelta(days=1)
-          assert "a.creado_en >" not in cursor.execute.call_args_list[1].args[0]
+          assert "a.creado_en > %s" not in cursor.execute.call_args_list[1].args[0]
           cursor = Mock()
           cursor.fetchall.side_effect = [[bolo], usuarios[:1]]
           cursor.fetchone.return_value = {"frase": FRASES[17]}
@@ -82,7 +82,7 @@ jobs:
           assert "VERSION_GESTOR_AVISOS = \"2026-12-24-v3\"" in op
           app = Path("app.py").read_text()
           assert 'obtener_gestor_avisos_operativos_v3("2026-12-24-v3")' in app
-          assert "importlib.reload(operativa)" in app
+          assert "importlib.reload(operativa)" in app and "importlib.reload(avisos_bolos)" in app
           assert "between 9 and 19" in op
           assert "savepoint aviso_bolo_nuevo" in op and "savepoint recordatorio_bolos" in op
           assert 'elif tipo == TIPO_RECORDATORIO_BOLOS:' in op

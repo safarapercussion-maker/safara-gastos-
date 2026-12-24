@@ -21,6 +21,7 @@ from safara_ensayos import ZONA_HORARIA, informacion_ensayo
 
 logger = logging.getLogger(__name__)
 APP = "https://safara-gastos.streamlit.app/"
+VERSION_GESTOR_AVISOS = "2026-12-24-v2"
 QUORUM_BOLO = 8
 INICIO_AUTOMATICO = dt.date(2027, 1, 4)
 COMPROMISO = ("Al confirmar tu asistencia, te comprometes a acudir a esta actuación. "

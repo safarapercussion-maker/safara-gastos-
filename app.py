@@ -1264,7 +1264,7 @@ def programar_avisos_operativos(forzar=False):
     config = CorreoGastosConfig.from_secrets(st.secrets)
     database = almacenamiento_sesiones_navegador()
     if config is not None and database is not None:
-      obtener_gestor_avisos_operativos_v2("2026-12-24-v3").programar(database, config, forzar=forzar)
+      obtener_gestor_avisos_operativos_v3("2026-12-24-v3").programar(database, config, forzar=forzar)
   except (AttributeError, TypeError, ValueError, RuntimeError):
     pass
 

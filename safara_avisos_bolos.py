@@ -6,6 +6,7 @@ import random
 from zoneinfo import ZoneInfo
 
 INICIO_AVISOS_BOLO = dt.datetime(2026, 12, 24, 7, 22, 38, tzinfo=dt.timezone.utc)
+VERSION_AVISOS_BOLOS = "2026-12-24-v3"
 TIPO_AVISO_BOLO = "bolo_nuevo"
 TIPO_RECORDATORIO_BOLOS = "recordatorio_bolos"
 FRASES = (

@@ -111,13 +111,15 @@ def encolar_nuevos_bolos(cursor, ahora, fecha_local, encolar):
                     datos, u["uid"], a["creado_en"]+dt.timedelta(days=3))
 
 
-def texto_recordatorio(titulos, app):
-    listado = "\n".join("• " + " ".join(str(t).splitlines()) for t in titulos)
-    return ("🥁 SAFARA · ¿Nos ayudas a cerrar los próximos bolos?",
-            "¡Buenas, Safarer! ❤️ Nos queda alguna actuación por confirmar contigo. "
-            "Tu respuesta, tanto si puedes venir como si no, nos ayuda muchísimo a cerrar fechas y contratos.\n\n"
-            + listado + "\n\nEntra en Agenda & Bolos y dinos si contamos contigo:\n"
-            + app + "\n\nGracias por hacer que sigamos sumando momentos juntos.")
+def texto_recordatorio(titulos, app, nombre=""):
+    nombre = " ".join(str(nombre or "").split()).split(" ")[0] or "Safarer"
+    return ("🥁 SAFARA · ¡Que no se te escape el próximo bolo!",
+            f"¡Buenas, {nombre}! ❤️\n\n"
+            "¡Espabila, Safarer, que te quedas dormido! 😜\n\n"
+            "Tienes actuaciones pendientes de responder en la app. "
+            "Entra en Agenda & Bolos y dinos si contamos contigo para poder cerrar los próximos bolos.\n\n"
+            "¡Son solo cinco minuticos! Menos de lo que tardamos en decidir dónde cenar después del ensayo. 😂🥁\n\n"
+            "¡Vamos a darle caña, que nos quedan muchas cosas bonitas por vivir juntos!\n\n" + app)
 
 
 def encolar_recordatorios_bolos(cursor, ahora, fecha_local, encolar):
@@ -143,13 +145,13 @@ def encolar_recordatorios_bolos(cursor, ahora, fecha_local, encolar):
                 (q["grupo"],q["version"]))
         else:
             import json, hashlib
-            datos = {"ids":[str(a["id"]) for a in actuales], "titulos":[a["titulo"] for a in actuales]}
+            datos = {"ids":[str(a["id"]) for a in actuales], "titulos":[a["titulo"] for a in actuales], "nombre":q["datos"].get("nombre", "")}
             serial = json.dumps(datos, ensure_ascii=False, sort_keys=True, default=str)
             cursor.execute("""update safara.avisos_operativos set datos=%s::jsonb,firma=%s
                 where grupo=%s and version=%s and estado in ('PENDIENTE','ERROR')""",
                 (serial,hashlib.sha256(serial.encode("utf-8")).hexdigest(),q["grupo"],q["version"]))
 
-    cursor.execute("""select u.id::text as uid,lower(btrim(u.email)) as email
+    cursor.execute("""select u.id::text as uid,lower(btrim(u.email)) as email,u.nombre
         from safara.usuarios u join safara.correos_seguridad c on c.usuario_id=u.id
              and c.email=lower(btrim(u.email)) and c.verificado_en is not null
         where u.activo and u.email is not null
@@ -170,6 +172,6 @@ def encolar_recordatorios_bolos(cursor, ahora, fecha_local, encolar):
             order by a.fecha,a.id""", (fecha_local, ahora-dt.timedelta(days=2), u["uid"], u["uid"]))
         pendientes = list(cursor.fetchall())
         if pendientes:
-            datos = {"ids":[str(a["id"]) for a in pendientes], "titulos":[a["titulo"] for a in pendientes]}
+            datos = {"ids":[str(a["id"]) for a in pendientes], "titulos":[a["titulo"] for a in pendientes], "nombre":u.get("nombre", "")}
             encolar(cursor, f"recordatorio_bolos:{fecha_local.isoformat()}:{u['uid']}",
                     TIPO_RECORDATORIO_BOLOS, u["email"], datos, u["uid"], ahora+dt.timedelta(days=2))

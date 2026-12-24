@@ -36,7 +36,10 @@ jobs:
           asunto, texto = texto_aviso("PUBLI GOLOSINAS FINI", FRASES[0], "https://example.invalid/")
           assert "PUBLI GOLOSINAS FINI" in asunto and "PUBLI GOLOSINAS FINI" in texto
           assert "Agenda & Bolos" in texto and FRASES[0] in texto and "darle caña" in texto
-          assert "Segunda" in texto_recordatorio(["Primera", "Segunda"], "https://example.invalid/")[1]
+          texto_rem = texto_recordatorio(["Primera", "Segunda"], "https://example.invalid/", "Diego Ejemplo")[1]
+          assert "¡Buenas, Diego!" in texto_rem and "¡Espabila, Safarer, que te quedas dormido!" in texto_rem
+          assert "Primera" not in texto_rem and "Segunda" not in texto_rem
+          assert "cinco minuticos" in texto_rem and "Agenda & Bolos" in texto_rem
           ahora = dt.datetime(2026,12,24,11,0,tzinfo=dt.timezone.utc)
           fecha = ahora.date()
           bolo = {"id": 6, "titulo": "Prueba", "creado_en": ahora}
@@ -78,5 +81,29 @@ jobs:
           assert "savepoint aviso_bolo_nuevo" in op and "savepoint recordatorio_bolos" in op
           assert 'elif tipo == TIPO_RECORDATORIO_BOLOS:' in op
           assert 'elif tipo == "calendario":' in op and 'if tipo == "contrato":' in op
+          import ast
+          import hashlib
+          from email.message import EmailMessage
+          from types import SimpleNamespace
+          tree = ast.parse(op)
+          fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "crear_mensaje")
+          mod = ast.Module(body=[fn], type_ignores=[])
+          env = dict(EmailMessage=EmailMessage, hashlib=hashlib, QUORUM_BOLO=8, APP="https://example.invalid/")
+          exec(compile(mod, "correo.py", "exec"), env)
+          config = SimpleNamespace(remitente="safarapercussion@gmail.com")
+          fila = {"grupo":"contrato:6","version":0,"tipo":"contrato","destinatario":"safarapercussion@gmail.com",
+                  "datos":{"titulo":"Bolo ejemplo", "fecha":"2027-07-07","hora":"19:00h","lugar":"Pamplona",
+                           "importe":"500","duracion_minutos":"60","participantes_confirmados":8}}
+          correo = env["crear_mensaje"](config, fila)
+          contenido = correo.get_content()
+          assert correo["To"] == "safarapercussion@gmail.com"
+          assert "confirmada" in str(correo["Subject"]).lower() and "Bolo ejemplo" in contenido
+          assert "8 Safarers" in contenido and "mínimo de 8 alcanzado" in contenido
+          assert "Gestionar actuaciones" in contenido and "PDF firmado" in contenido and "FIRMADO" in contenido
+          assert "GUARDAR CONTRATO" in contenido and "Consultar contrato e historial" in contenido
+          fila["datos"]["participantes_confirmados"] = 2
+          assert "desde Administración" in env["crear_mensaje"](config,fila).get_content()
+          assert "on conflict (grupo,version) do nothing" in op
+          assert 'grupo = f"contrato:{ev[\'id\']}"' in op
           print("OK: 40 frases únicas, nuevos avisos, recordatorios agrupados, horario y aislamiento")
           PY

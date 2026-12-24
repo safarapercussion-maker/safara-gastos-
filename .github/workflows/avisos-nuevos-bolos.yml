@@ -42,7 +42,7 @@ jobs:
           assert "cinco minuticos" in texto_rem and "Agenda & Bolos" in texto_rem
           ahora = dt.datetime(2026,12,24,11,0,tzinfo=dt.timezone.utc)
           fecha = ahora.date()
-          bolo = {"id": 6, "titulo": "Prueba", "creado_en": ahora}
+          bolo = {"id": 6, "titulo": "Prueba", "creado_en": ahora, "fecha": fecha+dt.timedelta(days=150)}
           usuarios = [{"uid":"uid1", "email":"a@example.invalid"},{"uid":"uid2", "email":"b@example.invalid"}]
           cursor = Mock()
           cursor.fetchall.side_effect = [[bolo], usuarios, []]
@@ -53,7 +53,8 @@ jobs:
           c1,c2 = [call.args for call in encolar.call_args_list]
           assert c1[1] != c2[1] and c1[4] == c2[4]
           assert c1[2] == "bolo_nuevo" and c1[4]["frase"] in FRASES
-          assert c1[6] == ahora+dt.timedelta(days=3)
+          assert c1[6].date() == bolo["fecha"]+dt.timedelta(days=1)
+          assert "a.creado_en > %s" not in cursor.execute.call_args_list[1].args[0]
           cursor = Mock()
           cursor.fetchall.side_effect = [[bolo], usuarios[:1]]
           cursor.fetchone.return_value = {"frase": FRASES[17]}
@@ -78,10 +79,10 @@ jobs:
           assert "q.datos->'ids'" in sql
           assert dt.timedelta(days=7) == ahora.replace(hour=9)-cursor.execute.call_args_list[1].args[1][0]
           op = Path("safara_operativa.py").read_text()
-          assert "VERSION_GESTOR_AVISOS = \"2026-12-24-v2\"" in op
+          assert "VERSION_GESTOR_AVISOS = \"2026-12-24-v3\"" in op
           app = Path("app.py").read_text()
-          assert 'obtener_gestor_avisos_operativos_v2("2026-12-24-v2")' in app
-          assert "importlib.reload(operativa)" in app
+          assert 'obtener_gestor_avisos_operativos_v3("2026-12-24-v3")' in app
+          assert "importlib.reload(operativa)" in app and "importlib.reload(avisos_bolos)" in app
           assert "between 9 and 19" in op
           assert "savepoint aviso_bolo_nuevo" in op and "savepoint recordatorio_bolos" in op
           assert 'elif tipo == TIPO_RECORDATORIO_BOLOS:' in op

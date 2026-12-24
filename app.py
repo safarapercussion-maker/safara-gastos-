@@ -1246,10 +1246,14 @@ def programar_avisos_altas(database, bienvenida=False):
 
 
 @st.cache_resource(show_spinner=False)
-def obtener_gestor_avisos_operativos_v2(version):
+def obtener_gestor_avisos_operativos_v3(version):
   # Streamlit puede conservar el recurso anterior al actualizar el repositorio.
   import importlib
-  if getattr(operativa, "VERSION_GESTOR_AVISOS", None) != version:
+  import safara_avisos_bolos as avisos_bolos
+  if getattr(avisos_bolos, "VERSION_AVISOS_BOLOS", None) != version:
+    importlib.reload(avisos_bolos)
+    importlib.reload(operativa)
+  elif getattr(operativa, "VERSION_GESTOR_AVISOS", None) != version:
     importlib.reload(operativa)
   return operativa.GestorAvisos()
 
@@ -1260,7 +1264,7 @@ def programar_avisos_operativos(forzar=False):
     config = CorreoGastosConfig.from_secrets(st.secrets)
     database = almacenamiento_sesiones_navegador()
     if config is not None and database is not None:
-      obtener_gestor_avisos_operativos_v2("2026-12-24-v2").programar(database, config, forzar=forzar)
+      obtener_gestor_avisos_operativos_v3("2026-12-24-v3").programar(database, config, forzar=forzar)
   except (AttributeError, TypeError, ValueError, RuntimeError):
     pass
 

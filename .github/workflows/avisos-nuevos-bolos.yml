@@ -36,7 +36,10 @@ jobs:
           asunto, texto = texto_aviso("PUBLI GOLOSINAS FINI", FRASES[0], "https://example.invalid/")
           assert "PUBLI GOLOSINAS FINI" in asunto and "PUBLI GOLOSINAS FINI" in texto
           assert "Agenda & Bolos" in texto and FRASES[0] in texto and "darle caña" in texto
-          assert "Segunda" in texto_recordatorio(["Primera", "Segunda"], "https://example.invalid/")[1]
+          texto_rem = texto_recordatorio(["Primera", "Segunda"], "https://example.invalid/", "Diego Ejemplo")[1]
+          assert "¡Hola, hola, Diego!" in texto_rem and "¡Espabila, Safarer, que te quedas dormido!" in texto_rem
+          assert "Primera" not in texto_rem and "Segunda" not in texto_rem
+          assert "cinco minuticos" in texto_rem and "Agenda & Bolos" in texto_rem
           ahora = dt.datetime(2026,12,24,11,0,tzinfo=dt.timezone.utc)
           fecha = ahora.date()
           bolo = {"id": 6, "titulo": "Prueba", "creado_en": ahora}

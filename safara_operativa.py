@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from email.message import EmailMessage
 
 from safara_correo_gastos import DESTINO_SAFARA
+from safara_avisos_bolos import TIPO_AVISO_BOLO, encolar_nuevos_bolos, texto_aviso
 from safara_ensayos import ZONA_HORARIA, informacion_ensayo
 
 logger = logging.getLogger(__name__)
@@ -148,6 +149,10 @@ def crear_mensaje(config, fila):
         mensaje.add_attachment(ics.encode("utf-8"), maintype="text", subtype="calendar",
                                params={"method": "CANCEL" if cancelado else "REQUEST", "charset": "UTF-8"},
                                filename="SAFARA.ics")
+    elif tipo == TIPO_AVISO_BOLO:
+        asunto, contenido = texto_aviso(datos["titulo"], datos.get("frase"), APP)
+        mensaje["Subject"] = asunto
+        mensaje.set_content(contenido)
     elif tipo == "semanal":
         mensaje["Subject"] = "SAFARA · ¡Ya puedes votar ensayo y cena!"
         mensaje.set_content(f"¡Safarers! Ya están abiertas las dos encuestas de esta semana.\n"
@@ -182,6 +187,7 @@ def reconciliar(database, ahora=None):
                join safara.correos_seguridad c on c.usuario_id=u.id and c.email=lower(btrim(u.email))
                where u.activo and u.email is not null""")
         verificados = list(cursor.fetchall())
+        encolar_nuevos_bolos(cursor, ahora, local.date(), _encolar)
 
         cursor.execute("""update safara.avisos_operativos q set estado='OBSOLETO'
             where q.estado in ('PENDIENTE','ERROR') and (

@@ -1251,7 +1251,7 @@ def obtener_gestor_avisos_operativos():
 
 
 def programar_avisos_operativos(forzar=False):
-  """Procesa en segundo plano los avisos operativos, incluidos nuevos bolos."""
+  """Procesa en segundo plano nuevos bolos, recordatorios y gestión de contratos."""
   try:
     config = CorreoGastosConfig.from_secrets(st.secrets)
     database = almacenamiento_sesiones_navegador()

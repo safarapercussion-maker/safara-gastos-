@@ -348,7 +348,7 @@ def reservar_aviso(database, intento):
              where (q.estado in ('PENDIENTE','ERROR') or (q.estado='ENVIANDO' and q.reserva_hasta<now()))
                and q.proximo_intento<=now()
                and (q.tipo<>'recordatorio_bolos' or
-                  extract(hour from now() at time zone 'Europe/Madrid') between 10 and 19)
+                  extract(hour from now() at time zone 'Europe/Madrid') between 9 and 19)
                and not exists(select 1 from safara.avisos_operativos anterior
                    where anterior.grupo=q.grupo and anterior.version<q.version
                      and anterior.estado='ENVIANDO' and anterior.reserva_hasta>=now())

@@ -1,0 +1,82 @@
+name: Validar avisos de nuevas actuaciones y recordatorios
+on:
+  pull_request:
+    paths:
+      - safara_avisos_bolos.py
+      - safara_operativa.py
+      - app.py
+      - .github/workflows/avisos-nuevos-bolos.yml
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Compilar y comprobar rotación, envío y recordatorio
+        run: |
+          python -m py_compile safara_operativa.py safara_avisos_bolos.py app.py
+          python - <<'PY'
+          import datetime as dt
+          import random
+          from unittest.mock import Mock
+          from safara_avisos_bolos import (
+              FRASES, elegir_frase, texto_aviso, texto_recordatorio,
+              encolar_nuevos_bolos, encolar_recordatorios_bolos
+          )
+          from pathlib import Path
+          assert len(FRASES) == len(set(FRASES)) == 40
+          usadas = set()
+          for _ in range(40):
+              frase = elegir_frase(iter(usadas), random.Random(17))
+              assert frase in FRASES and frase not in usadas
+              usadas.add(frase)
+          assert elegir_frase(usadas) == ""
+          assert elegir_frase(usadas - {FRASES[0]}) == FRASES[0]
+          asunto, texto = texto_aviso("PUBLI GOLOSINAS FINI", FRASES[0], "https://example.invalid/")
+          assert "PUBLI GOLOSINAS FINI" in asunto and "PUBLI GOLOSINAS FINI" in texto
+          assert "Agenda & Bolos" in texto and FRASES[0] in texto and "darle caña" in texto
+          assert "Segunda" in texto_recordatorio(["Primera", "Segunda"], "https://example.invalid/")[1]
+          ahora = dt.datetime(2026,12,24,11,0,tzinfo=dt.timezone.utc)
+          fecha = ahora.date()
+          bolo = {"id": 6, "titulo": "Prueba", "creado_en": ahora}
+          usuarios = [{"uid":"uid1", "email":"a@example.invalid"},{"uid":"uid2", "email":"b@example.invalid"}]
+          cursor = Mock()
+          cursor.fetchall.side_effect = [[bolo], usuarios, []]
+          cursor.fetchone.return_value = None
+          encolar = Mock()
+          encolar_nuevos_bolos(cursor, ahora, fecha, encolar)
+          assert encolar.call_count == 2
+          c1,c2 = [call.args for call in encolar.call_args_list]
+          assert c1[1] != c2[1] and c1[4] == c2[4]
+          assert c1[2] == "bolo_nuevo" and c1[4]["frase"] in FRASES
+          assert c1[6] == ahora+dt.timedelta(days=3)
+          cursor = Mock()
+          cursor.fetchall.side_effect = [[bolo], usuarios[:1]]
+          cursor.fetchone.return_value = {"frase": FRASES[17]}
+          encolar.reset_mock()
+          encolar_nuevos_bolos(cursor, ahora, fecha, encolar)
+          assert encolar.call_args.args[4]["frase"] == FRASES[17]
+          cursor = Mock()
+          cursor.fetchall.side_effect = [[bolo], []]
+          encolar.reset_mock()
+          encolar_nuevos_bolos(cursor, ahora, fecha, encolar)
+          encolar.assert_not_called()
+          cursor = Mock()
+          encolar_recordatorios_bolos(cursor, ahora.replace(hour=8), fecha, encolar)
+          cursor.execute.assert_not_called()
+          cursor.fetchall.side_effect = [[], usuarios[:1], [bolo, {"id":7,"titulo":"Otra"}]]
+          encolar_recordatorios_bolos(cursor, ahora, fecha, encolar)
+          assert encolar.call_count == 1
+          assert encolar.call_args.args[2] == "recordatorio_bolos"
+          assert encolar.call_args.args[4]["ids"] == ["6","7"]
+          sql = " ".join(x.args[0] for x in cursor.execute.call_args_list)
+          assert "c.verificado_en is not null" in sql and "v.respuesta in ('SI','NO','BAJA_ADMIN')" in sql
+          assert "q.datos->'ids'" in sql
+          assert dt.timedelta(days=7) == ahora-cursor.execute.call_args_list[1].args[1][0]
+          op = Path("safara_operativa.py").read_text()
+          assert "savepoint aviso_bolo_nuevo" in op and "savepoint recordatorio_bolos" in op
+          assert 'elif tipo == TIPO_RECORDATORIO_BOLOS:' in op
+          assert 'elif tipo == "calendario":' in op and 'if tipo == "contrato":' in op
+          print("OK: 40 frases únicas, nuevos avisos, recordatorios agrupados, horario y aislamiento")
+          PY

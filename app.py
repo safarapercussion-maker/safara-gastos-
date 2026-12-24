@@ -1251,7 +1251,7 @@ def obtener_gestor_avisos_operativos():
 
 
 def programar_avisos_operativos(forzar=False):
-  """Los avisos se gestionan fuera del hilo de la interfaz, incluso al abrir la app."""
+  """Procesa en segundo plano los avisos operativos, incluidos nuevos bolos."""
   try:
     config = CorreoGastosConfig.from_secrets(st.secrets)
     database = almacenamiento_sesiones_navegador()

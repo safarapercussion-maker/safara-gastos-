@@ -132,14 +132,30 @@ def crear_mensaje(config, fila):
     digest = hashlib.sha256(f"{fila['grupo']}:{fila['version']}".encode()).hexdigest()[:32]
     mensaje["Message-ID"] = f"<safara-{digest}@safarapercussion.com>"
     if tipo == "contrato":
-        mensaje["Subject"] = "ACTUACIÓN CONFIRMADA | CONTRATO PENDIENTE – " + datos["titulo"]
-        detalle = [datos["titulo"], f"{datos['fecha']} · {datos['hora']} · {datos['lugar']}"]
+        titulo = " ".join(str(datos["titulo"]).splitlines()).strip()
+        mensaje["Subject"] = "🎉 ¡Buenas noticias! Actuación confirmada · " + titulo
+        votos = datos.get("participantes_confirmados")
+        motivo = (f"Ya tenemos {votos} Safarers confirmados y el mínimo de {QUORUM_BOLO} alcanzado."
+                  if votos is not None and int(votos) >= QUORUM_BOLO
+                  else "La actuación ya está confirmada oficialmente desde Administración.")
+        detalle = [f"¡Buenas noticias, equipo! 🎉", "", f"{titulo} ha quedado CONFIRMADA.",
+                   motivo, "", f"📅 {datos['fecha']} · {datos['hora']} · {datos['lugar']}"]
         if datos.get("duracion_minutos"):
             detalle.append(f"Duración acordada: {datos['duracion_minutos']} min")
         if datos.get("importe") is not None:
             detalle.append(f"Importe acordado: {datos['importe']} €")
-        mensaje.set_content("\n".join(detalle) + "\nContrato pendiente de firmar.\n"
-                            "Gestionar en Administración → Actividad:\n" + APP)
+        else:
+            detalle.append("Importe: pendiente de concretar.")
+        detalle.extend(["", "📋 GESTIONES PENDIENTES",
+                        "1. Confirmar con el organizador los detalles y enviar el contrato para su firma.",
+                        "2. Hacer seguimiento hasta recibir el contrato firmado.",
+                        "3. Subir el contrato firmado a la app:",
+                        "   Administración → Actividad → Gestionar actuaciones.",
+                        "   Seleccionar el bolo → Contrato de la actuación.",
+                        "   Adjuntar el PDF firmado (máx. 5 MB), elegir FIRMADO y pulsar GUARDAR CONTRATO.",
+                        "   El documento quedará disponible en Consultar contrato e historial.",
+                        "", "¡Un bolo más para seguir creando recuerdos juntos! ❤️", APP])
+        mensaje.set_content("\n".join(detalle))
     elif tipo == "calendario":
         cancelado = bool(datos.get("cancelado"))
         mensaje["Subject"] = ("SAFARA · Cancelación de calendario · " if cancelado else
@@ -255,13 +271,20 @@ def reconciliar(database, ahora=None):
                          and not exists(select 1 from safara.actuaciones a
                              where q.grupo='contrato:'||a.id::text and a.estado='CONFIRMADA'
                                and a.contrato_estado='PENDIENTE')""")
-        cursor.execute("""select id,titulo,fecha,hora,lugar,punto_encuentro,duracion_minutos,
-                          recordatorio_minutos,importe from safara.actuaciones
-                          where fecha >= %s and estado='CONFIRMADA' and contrato_estado='PENDIENTE'
-                            and contrato_aviso_habilitado""", (local.date(),))
+        cursor.execute("""select a.id,a.titulo,a.fecha,a.hora,a.lugar,a.punto_encuentro,a.duracion_minutos,
+                          a.recordatorio_minutos,a.importe,
+                          (select count(*) from safara.votos v join safara.usuarios u on u.id=v.usuario_id
+                            where v.encuesta_id='bolo_'||a.id::text and v.ciclo_id='BOLO_PERMANENTE'
+                              and v.respuesta='SI' and u.activo
+                              and not exists(select 1 from safara.bajas_actuacion b
+                                where b.actuacion_id=a.id and b.usuario_id=u.id)) as participantes_confirmados
+                          from safara.actuaciones a
+                          where a.fecha >= %s and a.estado='CONFIRMADA' and a.contrato_estado='PENDIENTE'
+                            and a.contrato_aviso_habilitado""", (local.date(),))
         for ev in cursor.fetchall():
             grupo = f"contrato:{ev['id']}"
             datos = _datos_evento(ev)
+            datos["participantes_confirmados"] = int(ev["participantes_confirmados"])
             _encolar(cursor, grupo, "contrato", DESTINO_SAFARA, datos)
             cursor.execute("""update safara.avisos_operativos set datos=%s::jsonb,firma=%s,estado='PENDIENTE'
                 where grupo=%s and estado in ('PENDIENTE','ERROR','OBSOLETO') and firma<>%s""",

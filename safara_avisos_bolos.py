@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import random
+from zoneinfo import ZoneInfo
 
 INICIO_AVISOS_BOLO = dt.datetime(2026, 12, 24, 7, 22, 38, tzinfo=dt.timezone.utc)
 TIPO_AVISO_BOLO = "bolo_nuevo"
@@ -80,12 +81,12 @@ def encolar_nuevos_bolos(cursor, ahora, fecha_local, encolar):
                          where a.id::text=q.datos->>'id' and a.estado in ('EVALUACION','STANDBY','CONFIRMADA')
                            and a.fecha >= %s))""",
         (fecha_local,))
-    cursor.execute("""select a.id,a.titulo,a.creado_en
+    cursor.execute("""select a.id,a.titulo,a.creado_en,a.fecha
         from safara.actuaciones a
-        where a.creado_en >= %s and a.creado_en > %s and a.fecha >= %s
+        where a.creado_en >= %s and a.fecha >= %s
           and a.estado in ('EVALUACION','STANDBY','CONFIRMADA')
         order by a.creado_en,a.id""",
-        (INICIO_AVISOS_BOLO, ahora-dt.timedelta(days=3), fecha_local))
+        (INICIO_AVISOS_BOLO, fecha_local))
     for a in list(cursor.fetchall()):
         cursor.execute("""select u.id::text as uid,lower(btrim(u.email)) as email
             from safara.usuarios u join safara.correos_seguridad c on c.usuario_id=u.id
@@ -108,7 +109,8 @@ def encolar_nuevos_bolos(cursor, ahora, fecha_local, encolar):
         datos = {"id": str(a["id"]), "titulo": a["titulo"], "frase": frase}
         for u in pendientes:
             encolar(cursor, f"bolo_nuevo:{a['id']}:{u['uid']}", TIPO_AVISO_BOLO, u["email"],
-                    datos, u["uid"], a["creado_en"]+dt.timedelta(days=3))
+                    datos, u["uid"], dt.datetime.combine(a["fecha"]+dt.timedelta(days=1), dt.time.min,
+                                                          tzinfo=ZoneInfo("Europe/Madrid")))
 
 
 def texto_recordatorio(titulos, app, nombre=""):

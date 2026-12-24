@@ -187,7 +187,15 @@ def reconciliar(database, ahora=None):
                join safara.correos_seguridad c on c.usuario_id=u.id and c.email=lower(btrim(u.email))
                where u.activo and u.email is not null""")
         verificados = list(cursor.fetchall())
-        encolar_nuevos_bolos(cursor, ahora, local.date(), _encolar)
+        # Aislar el nuevo aviso: un fallo de este bloque no afecta a calendario ni contratos.
+        cursor.execute("savepoint aviso_bolo_nuevo")
+        try:
+            encolar_nuevos_bolos(cursor, ahora, local.date(), _encolar)
+        except Exception:
+            cursor.execute("rollback to savepoint aviso_bolo_nuevo")
+            logger.warning("No se pudo preparar el aviso de nuevo bolo")
+        finally:
+            cursor.execute("release savepoint aviso_bolo_nuevo")
 
         cursor.execute("""update safara.avisos_operativos q set estado='OBSOLETO'
             where q.estado in ('PENDIENTE','ERROR') and (

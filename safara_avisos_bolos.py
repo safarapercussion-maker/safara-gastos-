@@ -4,8 +4,9 @@ from __future__ import annotations
 import datetime as dt
 import random
 
-INICIO_AVISOS_BOLO = dt.datetime(2026, 12, 24, 7, 31, 34, tzinfo=dt.timezone.utc)
+INICIO_AVISOS_BOLO = dt.datetime(2026, 12, 24, 7, 22, 38, tzinfo=dt.timezone.utc)
 TIPO_AVISO_BOLO = "bolo_nuevo"
+TIPO_RECORDATORIO_BOLOS = "recordatorio_bolos"
 FRASES = (
     "Cada uno aporta su ritmo, pero juntos hacemos que pasen cosas increíbles.",
     "El mejor ritmo de Safara es el que nace cuando volvemos a encontrarnos.",
@@ -77,10 +78,7 @@ def encolar_nuevos_bolos(cursor, ahora, fecha_local, encolar):
         where q.tipo='bolo_nuevo' and q.estado in ('PENDIENTE','ERROR')
           and (not exists(select 1 from safara.actuaciones a
                          where a.id::text=q.datos->>'id' and a.estado in ('EVALUACION','STANDBY','CONFIRMADA')
-                           and a.fecha >= %s)
-            or exists(select 1 from safara.votos v
-                      where v.usuario_id=q.usuario_id and v.encuesta_id='bolo_'||(q.datos->>'id')
-                        and v.ciclo_id='BOLO_PERMANENTE' and v.respuesta in ('SI','NO','BAJA_ADMIN')))""",
+                           and a.fecha >= %s))""",
         (fecha_local,))
     cursor.execute("""select a.id,a.titulo,a.creado_en
         from safara.actuaciones a
@@ -92,12 +90,9 @@ def encolar_nuevos_bolos(cursor, ahora, fecha_local, encolar):
         cursor.execute("""select u.id::text as uid,lower(btrim(u.email)) as email
             from safara.usuarios u join safara.correos_seguridad c on c.usuario_id=u.id
                 and c.email=lower(btrim(u.email)) and c.verificado_en is not null
-            where u.activo and u.email is not null and not exists(
-                select 1 from safara.votos v where v.usuario_id=u.id
-                and v.encuesta_id='bolo_'||%s::text and v.ciclo_id='BOLO_PERMANENTE'
-                and v.respuesta in ('SI','NO','BAJA_ADMIN'))
+            where u.activo and u.email is not null
             and not exists(select 1 from safara.avisos_operativos q
-                where q.grupo='bolo_nuevo:'||%s::text||':'||u.id::text)""", (a["id"],a["id"]))
+                where q.grupo='bolo_nuevo:'||%s::text||':'||u.id::text)""", (a["id"],))
         pendientes = list(cursor.fetchall())
         if not pendientes:
             continue
@@ -114,3 +109,67 @@ def encolar_nuevos_bolos(cursor, ahora, fecha_local, encolar):
         for u in pendientes:
             encolar(cursor, f"bolo_nuevo:{a['id']}:{u['uid']}", TIPO_AVISO_BOLO, u["email"],
                     datos, u["uid"], a["creado_en"]+dt.timedelta(days=3))
+
+
+def texto_recordatorio(titulos, app):
+    listado = "\n".join("• " + " ".join(str(t).splitlines()) for t in titulos)
+    return ("🥁 SAFARA · ¿Nos ayudas a cerrar los próximos bolos?",
+            "¡Buenas, Safarer! ❤️ Nos queda alguna actuación por confirmar contigo. "
+            "Tu respuesta, tanto si puedes venir como si no, nos ayuda muchísimo a cerrar fechas y contratos.\n\n"
+            + listado + "\n\nEntra en Agenda & Bolos y dinos si contamos contigo:\n"
+            + app + "\n\nGracias por hacer que sigamos sumando momentos juntos.")
+
+
+def encolar_recordatorios_bolos(cursor, ahora, fecha_local, encolar):
+    """Un único recordatorio por actuación y miembro, agrupado, como máximo cada 7 días."""
+    # No se envían recordatorios en horario de descanso.
+    if not 10 <= ahora.hour < 20:
+        return
+    cursor.execute("""select q.grupo, q.datos, q.version, q.usuario_id
+        from safara.avisos_operativos q
+        where q.tipo='recordatorio_bolos' and q.estado in ('PENDIENTE','ERROR')""")
+    for q in list(cursor.fetchall()):
+        cursor.execute("""select a.id,a.titulo from safara.actuaciones a
+            where a.id::text=any(%s::text[]) and a.fecha >= %s
+              and a.estado in ('EVALUACION','STANDBY','CONFIRMADA')
+              and not exists(select 1 from safara.votos v where v.usuario_id=%s
+                and v.encuesta_id='bolo_'||a.id::text and v.ciclo_id='BOLO_PERMANENTE'
+                and v.respuesta in ('SI','NO','BAJA_ADMIN'))
+            order by a.fecha,a.id""", (q["datos"]["ids"], fecha_local, q["usuario_id"]))
+        actuales = list(cursor.fetchall())
+        if not actuales:
+            cursor.execute("""update safara.avisos_operativos set estado='OBSOLETO'
+                where grupo=%s and version=%s and estado in ('PENDIENTE','ERROR')""",
+                (q["grupo"],q["version"]))
+        else:
+            import json, hashlib
+            datos = {"ids":[str(a["id"]) for a in actuales], "titulos":[a["titulo"] for a in actuales]}
+            serial = json.dumps(datos, ensure_ascii=False, sort_keys=True, default=str)
+            cursor.execute("""update safara.avisos_operativos set datos=%s::jsonb,firma=%s
+                where grupo=%s and version=%s and estado in ('PENDIENTE','ERROR')""",
+                (serial,hashlib.sha256(serial.encode("utf-8")).hexdigest(),q["grupo"],q["version"]))
+
+    cursor.execute("""select u.id::text as uid,lower(btrim(u.email)) as email
+        from safara.usuarios u join safara.correos_seguridad c on c.usuario_id=u.id
+             and c.email=lower(btrim(u.email)) and c.verificado_en is not null
+        where u.activo and u.email is not null
+          and not exists(select 1 from safara.avisos_operativos q where q.usuario_id=u.id
+            and ((q.tipo='recordatorio_bolos' and q.creado_en >= %s)
+              or (q.tipo='bolo_nuevo' and q.creado_en >= %s)))""",
+        (ahora-dt.timedelta(days=7), ahora-dt.timedelta(days=1)))
+    for u in list(cursor.fetchall()):
+        cursor.execute("""select a.id,a.titulo from safara.actuaciones a
+            where a.fecha >= %s and a.creado_en <= %s
+              and a.estado in ('EVALUACION','STANDBY','CONFIRMADA')
+              and not exists(select 1 from safara.votos v where v.usuario_id=%s
+                and v.encuesta_id='bolo_'||a.id::text and v.ciclo_id='BOLO_PERMANENTE'
+                and v.respuesta in ('SI','NO','BAJA_ADMIN'))
+              and not exists(select 1 from safara.avisos_operativos q
+                where q.tipo='recordatorio_bolos' and q.usuario_id=%s
+                  and q.datos->'ids' ? a.id::text)
+            order by a.fecha,a.id""", (fecha_local, ahora-dt.timedelta(days=2), u["uid"], u["uid"]))
+        pendientes = list(cursor.fetchall())
+        if pendientes:
+            datos = {"ids":[str(a["id"]) for a in pendientes], "titulos":[a["titulo"] for a in pendientes]}
+            encolar(cursor, f"recordatorio_bolos:{fecha_local.isoformat()}:{u['uid']}",
+                    TIPO_RECORDATORIO_BOLOS, u["email"], datos, u["uid"], ahora+dt.timedelta(days=2))

@@ -125,7 +125,7 @@ def texto_recordatorio(titulos, app, nombre=""):
 def encolar_recordatorios_bolos(cursor, ahora, fecha_local, encolar):
     """Un único recordatorio por actuación y miembro, agrupado, como máximo cada 7 días."""
     # No se envían recordatorios en horario de descanso.
-    if not 10 <= ahora.hour < 20:
+    if not 9 <= ahora.hour < 20:
         return
     cursor.execute("""select q.grupo, q.datos, q.version, q.usuario_id
         from safara.avisos_operativos q

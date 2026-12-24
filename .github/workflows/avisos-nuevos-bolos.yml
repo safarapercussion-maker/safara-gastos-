@@ -69,15 +69,16 @@ jobs:
           encolar_recordatorios_bolos(cursor, ahora.replace(hour=8), fecha, encolar)
           cursor.execute.assert_not_called()
           cursor.fetchall.side_effect = [[], usuarios[:1], [bolo, {"id":7,"titulo":"Otra"}]]
-          encolar_recordatorios_bolos(cursor, ahora, fecha, encolar)
+          encolar_recordatorios_bolos(cursor, ahora.replace(hour=9), fecha, encolar)
           assert encolar.call_count == 1
           assert encolar.call_args.args[2] == "recordatorio_bolos"
           assert encolar.call_args.args[4]["ids"] == ["6","7"]
           sql = " ".join(x.args[0] for x in cursor.execute.call_args_list)
           assert "c.verificado_en is not null" in sql and "v.respuesta in ('SI','NO','BAJA_ADMIN')" in sql
           assert "q.datos->'ids'" in sql
-          assert dt.timedelta(days=7) == ahora-cursor.execute.call_args_list[1].args[1][0]
+          assert dt.timedelta(days=7) == ahora.replace(hour=9)-cursor.execute.call_args_list[1].args[1][0]
           op = Path("safara_operativa.py").read_text()
+          assert "between 9 and 19" in op
           assert "savepoint aviso_bolo_nuevo" in op and "savepoint recordatorio_bolos" in op
           assert 'elif tipo == TIPO_RECORDATORIO_BOLOS:' in op
           assert 'elif tipo == "calendario":' in op and 'if tipo == "contrato":' in op

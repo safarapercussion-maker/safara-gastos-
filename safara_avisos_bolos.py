@@ -114,7 +114,7 @@ def encolar_nuevos_bolos(cursor, ahora, fecha_local, encolar):
 def texto_recordatorio(titulos, app, nombre=""):
     nombre = " ".join(str(nombre or "").split()).split(" ")[0] or "Safarer"
     return ("🥁 SAFARA · ¡Que no se te escape el próximo bolo!",
-            f"¡Hola, hola, {nombre}! ❤️\n\n"
+            f"¡Buenas, {nombre}! ❤️\n\n"
             "¡Espabila, Safarer, que te quedas dormido! 😜\n\n"
             "Tienes actuaciones pendientes de responder en la app. "
             "Entra en Agenda & Bolos y dinos si contamos contigo para poder cerrar los próximos bolos.\n\n"

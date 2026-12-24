@@ -1249,7 +1249,11 @@ def programar_avisos_altas(database, bienvenida=False):
 def obtener_gestor_avisos_operativos_v3(version):
   # Streamlit puede conservar el recurso anterior al actualizar el repositorio.
   import importlib
-  if getattr(operativa, "VERSION_GESTOR_AVISOS", None) != version:
+  import safara_avisos_bolos as avisos_bolos
+  if getattr(avisos_bolos, "VERSION_AVISOS_BOLOS", None) != version:
+    importlib.reload(avisos_bolos)
+    importlib.reload(operativa)
+  elif getattr(operativa, "VERSION_GESTOR_AVISOS", None) != version:
     importlib.reload(operativa)
   return operativa.GestorAvisos()
 

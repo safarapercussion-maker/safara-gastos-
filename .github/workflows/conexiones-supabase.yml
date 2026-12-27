@@ -30,7 +30,12 @@ jobs:
           def cargar(archivo, nombre, ns):
               tree = ast.parse(Path(archivo).read_text(encoding="utf-8"))
               node = next(n for n in tree.body if getattr(n, "name", None) == nombre)
-              exec(compile(ast.Module(body=[node], type_ignores=[]), archivo, "exec"), ns)
+              # Aísla las funciones de inicialización de Streamlit y usa anotaciones diferidas.
+              if isinstance(node, ast.FunctionDef):
+                  node.decorator_list = []
+              futuro = ast.ImportFrom(module="__future__", names=[ast.alias(name="annotations")], level=0)
+              modulo = ast.fix_missing_locations(ast.Module(body=[futuro, node], type_ignores=[]))
+              exec(compile(modulo, archivo, "exec"), ns)
               return ns[nombre]
 
           @dataclass(frozen=True)
@@ -45,7 +50,6 @@ jobs:
               assert pool.min_size == 0 and pool.max_size == 3
               assert pool.get_stats()["pool_size"] == 0
               assert pool.max_idle == 20 and pool.max_waiting == 32
-              assert pool.check is not None
           finally:
               storage._pool.close()
           # Comprueba la salud antes de prestar una conexión, conserva SSL y opciones actuales.
@@ -66,5 +70,34 @@ jobs:
               assert version() == inicial
               ruta.write_text("version modificada")
               assert version() != inicial
-          print("OK: pool sin conexiones permanentes, máximo 3, salud de conexión y caché por contenido")
+          # Una lectura inaccesible debe propagarse fuera de la caché. El acceso
+          # usa modo estricto; las pantallas de consulta conservan su fallback.
+          class ErrorStorage(RuntimeError):
+              pass
+          fallo = ErrorStorage("Conexión saturada")
+          remoto = Mock()
+          remoto.read_records.side_effect = fallo
+          entorno = dict(usar_almacenamiento_google=lambda: True,
+                         obtener_almacenamiento_google=lambda: remoto,
+                         pd=Mock(), StorageOperationError=ErrorStorage,
+                         SupabaseStorageOperationError=ErrorStorage)
+          cache = cargar("app.py", "_cargar_usuarios_seguro_cache", entorno)
+          consulta = cargar("app.py", "cargar_usuarios_seguro", entorno)
+          try:
+              consulta(estricto=True)
+              raise AssertionError("El acceso trató una caída como registro vacío")
+          except ErrorStorage as e:
+              assert e is fallo
+          assert consulta() == {}
+          entorno["obtener_almacenamiento_google"] = lambda: None
+          try:
+              cache()
+              raise AssertionError("Se cachearía el registro vacío")
+          except ErrorStorage:
+              pass
+          fuente = Path("app.py").read_text(encoding="utf-8")
+          assert "usuarios_login = cargar_usuarios_seguro(estricto=True)" in fuente
+          assert "if es_confirmada_oficial and usuario_actual in confirmados_bolo:" in fuente
+          assert 'f_ev_str = fecha_actuacion_visible(ev.get("fecha"))' in fuente
+          print("OK: conexiones sin reserva permanente, caché estable y caída no confundida con contraseña incorrecta")
           PY

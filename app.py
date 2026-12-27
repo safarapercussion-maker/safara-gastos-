@@ -179,6 +179,18 @@ def obtener_fecha_espanol(fecha=None):
   return f"{dias[hoy.weekday()]}, {hoy.day} de {meses[hoy.month - 1]}"
 
 
+def fecha_actuacion_visible(fecha):
+  """Fecha de un bolo con día de la semana, sin cambiar el dato original."""
+  if not isinstance(fecha, datetime.date):
+    texto = str(fecha or "").strip()
+    try:
+      fecha = (datetime.datetime.strptime(texto, "%d/%m/%Y").date()
+               if "/" in texto else datetime.date.fromisoformat(texto))
+    except (ValueError, TypeError):
+      return texto
+  return f"{obtener_fecha_espanol(fecha)} de {fecha.year}"
+
+
 def formato_espanol(valor):
   try:
     s = f"{valor:,.2f}"
@@ -4350,11 +4362,7 @@ if seccion_activa == "Agenda & Bolos":
         estado_badge = f"En evaluación · {num_conf}/{QUORUM_BOLO_MINIMO} confirmaciones"
         color_badge = "#f4c378"
 
-      f_ev_str = (
-          ev["fecha"].strftime("%d/%m/%Y")
-          if isinstance(ev["fecha"], datetime.date)
-          else str(ev["fecha"])
-      )
+      f_ev_str = fecha_actuacion_visible(ev.get("fecha"))
       titulo_ev_html = escapar_html(ev.get("titulo"))
       hora_ev_html = escapar_html(ev.get("hora"))
       lugar_ev_html = escapar_html(ev.get("lugar"))

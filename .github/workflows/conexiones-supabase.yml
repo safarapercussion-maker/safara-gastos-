@@ -1,0 +1,103 @@
+name: Validar gestión de conexiones Supabase
+on:
+  pull_request:
+    paths:
+      - app.py
+      - safara_supabase_storage.py
+      - .github/workflows/conexiones-supabase.yml
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Dependencias de PostgreSQL
+        run: pip install 'psycopg[binary]==3.2.10' 'psycopg-pool==3.2.8'
+      - name: Comprobar pool sin abrir conexiones reales y caché estable
+        run: |
+          python -m py_compile app.py safara_supabase_storage.py
+          python - <<'PY'
+          import ast
+          import hashlib
+          import os
+          import tempfile
+          from dataclasses import dataclass
+          from pathlib import Path
+          from psycopg_pool import ConnectionPool
+          from unittest.mock import patch, Mock
+
+          def cargar(archivo, nombre, ns):
+              tree = ast.parse(Path(archivo).read_text(encoding="utf-8"))
+              node = next(n for n in tree.body if getattr(n, "name", None) == nombre)
+              # Aísla las funciones de inicialización de Streamlit y usa anotaciones diferidas.
+              if isinstance(node, ast.FunctionDef):
+                  node.decorator_list = []
+              futuro = ast.ImportFrom(module="__future__", names=[ast.alias(name="annotations")], level=0)
+              modulo = ast.fix_missing_locations(ast.Module(body=[futuro, node], type_ignores=[]))
+              exec(compile(modulo, archivo, "exec"), ns)
+              return ns[nombre]
+
+          @dataclass(frozen=True)
+          class Config:
+              database_url: str
+
+          ns = {"SupabaseStorageConfig": Config, "SupabaseStorageOperationError": RuntimeError, "SupabaseStorageConfigurationError": RuntimeError}
+          storage_cls = cargar("safara_supabase_storage.py", "SupabaseSafaraStorage", ns)
+          storage = storage_cls(Config("postgresql://ficticio:ficticio@127.0.0.1:5432/postgres"))
+          try:
+              pool = storage._pool
+              assert pool.min_size == 0 and pool.max_size == 3
+              assert pool.get_stats()["pool_size"] == 0
+              assert pool.max_idle == 20 and pool.max_waiting == 32
+          finally:
+              storage._pool.close()
+          # Comprueba la salud antes de prestar una conexión, conserva SSL y opciones actuales.
+          with patch("psycopg_pool.ConnectionPool") as ctor:
+              ctor.check_connection = ConnectionPool.check_connection
+              obj = storage_cls(Config("postgresql://ficticio:ficticio@127.0.0.1:5432/postgres"))
+              cfg = ctor.call_args.kwargs
+              assert cfg["check"] is ConnectionPool.check_connection
+              assert cfg["kwargs"]["sslmode"] == "require"
+              assert cfg["kwargs"]["prepare_threshold"] is None
+              assert cfg["kwargs"]["options"] == "-c search_path=safara,public"
+          with tempfile.TemporaryDirectory() as carpeta:
+              ruta = Path(carpeta) / "safara_supabase_storage.py"
+              ruta.write_text("version inicial")
+              version = cargar("app.py", "version_backend_supabase", {"os": os, "hashlib": hashlib, "__file__": str(Path(carpeta) / "app.py")})
+              inicial = version()
+              os.utime(ruta, (1, 1))
+              assert version() == inicial
+              ruta.write_text("version modificada")
+              assert version() != inicial
+          # Una lectura inaccesible debe propagarse fuera de la caché. El acceso
+          # usa modo estricto; las pantallas de consulta conservan su fallback.
+          class ErrorStorage(RuntimeError):
+              pass
+          fallo = ErrorStorage("Conexión saturada")
+          remoto = Mock()
+          remoto.read_records.side_effect = fallo
+          entorno = dict(usar_almacenamiento_google=lambda: True,
+                         obtener_almacenamiento_google=lambda: remoto,
+                         pd=Mock(), StorageOperationError=ErrorStorage,
+                         SupabaseStorageOperationError=ErrorStorage)
+          cache = cargar("app.py", "_cargar_usuarios_seguro_cache", entorno)
+          consulta = cargar("app.py", "cargar_usuarios_seguro", entorno)
+          try:
+              consulta(estricto=True)
+              raise AssertionError("El acceso trató una caída como registro vacío")
+          except ErrorStorage as e:
+              assert e is fallo
+          assert consulta() == {}
+          entorno["obtener_almacenamiento_google"] = lambda: None
+          try:
+              cache()
+              raise AssertionError("Se cachearía el registro vacío")
+          except ErrorStorage:
+              pass
+          fuente = Path("app.py").read_text(encoding="utf-8")
+          assert "usuarios_login = cargar_usuarios_seguro(estricto=True)" in fuente
+          assert "if es_confirmada_oficial and usuario_actual in confirmados_bolo:" in fuente
+          assert 'f_ev_str = fecha_actuacion_visible(ev.get("fecha"))' in fuente
+          print("OK: conexiones sin reserva permanente, caché estable y caída no confundida con contraseña incorrecta")
+          PY

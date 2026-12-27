@@ -1,5 +1,6 @@
 import base64
 import datetime
+import hashlib
 import html
 import math
 import os
@@ -1087,7 +1088,10 @@ def version_backend_supabase():
   """
   try:
     source = os.path.join(os.path.dirname(__file__), "safara_supabase_storage.py")
-    return str(os.stat(source).st_mtime_ns)
+    # La hora de modificación puede variar incluso en cambios solo visuales.
+    # El contenido identifica el adaptador sin abrir otro pool innecesario.
+    with open(source, "rb") as archivo:
+      return hashlib.sha256(archivo.read()).hexdigest()
   except OSError:
     return "supabase-safe-v1"
 
@@ -2500,11 +2504,11 @@ USER_REQUIRED_COLUMNS = {
 
 
 @st.cache_data(ttl=300, show_spinner=False, max_entries=1)
-def cargar_usuarios_seguro():
-  """Carga el registro de acceso y lo reutiliza brevemente entre sesiones."""
+def _cargar_usuarios_seguro_cache():
+  """Reutiliza solo lecturas completas; un corte de conexión no se cachea."""
   storage = obtener_almacenamiento_google() if usar_almacenamiento_google() else None
   if usar_almacenamiento_google() and not storage:
-    return {}
+    raise SupabaseStorageOperationError("No se pudo leer el registro de acceso.")
   if storage:
     try:
       df_u = pd.DataFrame(storage.read_records("Usuarios"))
@@ -2512,7 +2516,9 @@ def cargar_usuarios_seguro():
       if "activo" in df_u.columns:
         df_u = df_u[df_u["activo"].astype(str).str.lower() != "false"]
     except (StorageOperationError, SupabaseStorageOperationError):
-      return {}
+      raise
+    except Exception as error:
+      raise SupabaseStorageOperationError("No se pudo leer el registro de acceso.") from error
   elif not os.path.exists(EXCEL_USUARIOS):
     return {}
   else:
@@ -2522,6 +2528,8 @@ def cargar_usuarios_seguro():
       return {}
   try:
     if not USER_REQUIRED_COLUMNS.issubset(df_u.columns):
+      if storage and not df_u.empty:
+        raise SupabaseStorageOperationError("El registro de acceso no está disponible.")
       return {}
     usuarios = {}
     claves_usuarios = set()
@@ -2550,13 +2558,25 @@ def cargar_usuarios_seguro():
         }
       claves_usuarios.add(clave_nombre)
     return usuarios
-  except Exception:
+  except Exception as error:
+    if storage:
+      raise SupabaseStorageOperationError("No se pudo interpretar el registro de acceso.") from error
+    return {}
+
+
+def cargar_usuarios_seguro(*, estricto=False):
+  """Mantiene la lectura de consulta tolerante a cortes, sin cachearlos."""
+  try:
+    return _cargar_usuarios_seguro_cache()
+  except (StorageOperationError, SupabaseStorageOperationError):
+    if estricto:
+      raise
     return {}
 
 
 def invalidar_usuarios_compartidos():
   """Evita que un alta, baja o cambio de rol quede esperando a la caché."""
-  cargar_usuarios_seguro.clear()
+  _cargar_usuarios_seguro_cache.clear()
 
 
 def guardar_usuarios_excel():
@@ -2936,7 +2956,7 @@ if (
     nombre_recuperado = None
     error_recuperacion = True
   if nombre_recuperado and nombre_recuperado not in st.session_state.usuarios_registrados:
-    cargar_usuarios_seguro.clear()
+    _cargar_usuarios_seguro_cache.clear()
     st.session_state.usuarios_registrados = cargar_usuarios_seguro()
   if nombre_recuperado in st.session_state.usuarios_registrados:
     st.session_state.usuario_autenticado = nombre_recuperado
@@ -3355,7 +3375,11 @@ if not st.session_state.usuario_autenticado:
       elif not password_login:
         st.error("Por favor, introduce tu contraseña.")
       else:
-        usuarios_login = cargar_usuarios_seguro()
+        try:
+          usuarios_login = cargar_usuarios_seguro(estricto=True)
+        except (StorageOperationError, SupabaseStorageOperationError):
+          st.warning("No se puede verificar el acceso ahora. Vuelve a intentarlo en unos minutos.")
+          st.stop()
         clave_login = normalized_name_key(nombre_ingresado)
         nombre_login = next(
             (nombre for nombre in usuarios_login if normalized_name_key(nombre) == clave_login),

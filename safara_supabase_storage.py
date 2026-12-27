@@ -152,16 +152,17 @@ class SupabaseSafaraStorage:
 
         self._pool = ConnectionPool(
             conninfo=self._database_url,
-            # Streamlit mantiene procesos de corta duración. Una conexión
-            # caliente evita que cada primer acceso pague el coste completo de
-            # negociar TLS con la base; el límite reducido protege el plan de
-            # pruebas cuando coinciden varias sesiones.
-            min_size=1,
+            # No reservar conexiones permanentes: distintas versiones del
+            # recurso pueden coexistir durante un despliegue de Streamlit.
+            # Las conexiones se crean bajo demanda y se devuelven al pool
+            # de Supabase una vez inactivas, sin tocar las sesiones de socios.
+            min_size=0,
             max_size=3,
-            max_waiting=12,
+            max_waiting=32,
             timeout=4,
-            max_idle=60,
+            max_idle=20,
             max_lifetime=900,
+            check=ConnectionPool.check_connection,
             kwargs={
                 "row_factory": dict_row,
                 "sslmode": "require",

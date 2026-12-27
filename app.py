@@ -1,5 +1,6 @@
 import base64
 import datetime
+import hashlib
 import html
 import math
 import os
@@ -1087,7 +1088,10 @@ def version_backend_supabase():
   """
   try:
     source = os.path.join(os.path.dirname(__file__), "safara_supabase_storage.py")
-    return str(os.stat(source).st_mtime_ns)
+    # La hora de modificación puede variar incluso en cambios solo visuales.
+    # El contenido identifica el adaptador sin abrir otro pool innecesario.
+    with open(source, "rb") as archivo:
+      return hashlib.sha256(archivo.read()).hexdigest()
   except OSError:
     return "supabase-safe-v1"
 

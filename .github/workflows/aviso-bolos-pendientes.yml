@@ -22,9 +22,9 @@ jobs:
           from html import escape
 
           tree = ast.parse(open("app.py", encoding="utf-8").read())
-          fn_names = {"bolos_pendientes_de_responder", "mostrar_aviso_bolos_pendientes", "resumen_nombres_respuestas_bolo", "mostrar_ausentes_y_pendientes_bolo", "texto_recordatorio_bolo"}
+          fn_names = {"bolos_pendientes_de_responder", "mostrar_aviso_bolos_pendientes", "resumen_nombres_respuestas_bolo", "mostrar_ausentes_y_pendientes_bolo", "texto_recordatorio_bolo", "obtener_fecha_espanol", "fecha_actuacion_visible"}
           subset = ast.Module(body=[node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in fn_names], type_ignores=[])
-          assert len(subset.body) == 5
+          assert len(subset.body) == 7
 
           class State(dict):
               __getattr__ = dict.__getitem__
@@ -84,5 +84,13 @@ jobs:
           assert "¡Mañana!" in texto(datetime.date(2026, 12, 25), ahora, bolo)
           assert "¡Es hoy!" in texto(ahora.date(), ahora, bolo)
           assert "Ubicación por confirmar" in texto(ahora.date(), ahora, {})
-          print("OK: avisos, resumen de respuestas y tarjeta con cuenta atrás")
+          fecha_visible = env["fecha_actuacion_visible"]
+          assert fecha_visible(datetime.date(2027, 1, 5)) == "Martes, 5 de enero de 2027"
+          assert fecha_visible("2027-01-05") == "Martes, 5 de enero de 2027"
+          assert fecha_visible("05/01/2027") == "Martes, 5 de enero de 2027"
+          assert fecha_visible(datetime.datetime(2027, 6, 19, 17, 30)) == "Sábado, 19 de junio de 2027"
+          assert fecha_visible("2027-12-29") == "Miércoles, 29 de diciembre de 2027"
+          assert fecha_visible("inválida") == "inválida" and fecha_visible(None) == ""
+          assert 'f_ev_str = fecha_actuacion_visible(ev.get("fecha"))' in open("app.py", encoding="utf-8").read()
+          print("OK: avisos, resumen de respuestas, tarjeta y fechas de Agenda & Bolos")
           PY

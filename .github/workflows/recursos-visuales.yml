@@ -1,0 +1,48 @@
+name: Validar recursos visuales ligeros
+on:
+  pull_request:
+    paths:
+      - static/safara-fuego.png
+      - static/safara-logo.png
+      - .github/workflows/recursos-visuales.yml
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Comprobar dimensiones, transparencia y fidelidad visual
+        run: |
+          pip install 'Pillow==11.3.0'
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageChops, ImageStat
+          import math
+          import unicodedata
+
+          fuentes = {unicodedata.normalize("NFC", p.name).lower(): p
+                     for p in Path(".").glob("Logo*.png")}
+          casos = [
+              ("safara-fuego.png", "logo detrás png.png", (94, 210, 630)),
+              ("safara-logo.png", "logo delante png.png", (170, 510)),
+          ]
+          for nombre, fuente, medidas in casos:
+              original = Image.open(fuentes[fuente]).convert("RGBA")
+              p = Path("static") / nombre
+              with Image.open(p) as imagen:
+                  assert imagen.format == "PNG" and imagen.mode == "RGBA"
+                  assert max(imagen.size) <= 768
+                  reducido = imagen.copy()
+              assert reducido.width * reducido.height < original.width * original.height / 5
+              for medida in medidas:
+                  esperado = original.copy()
+                  esperado.thumbnail((medida, medida), Image.Resampling.LANCZOS)
+                  obtenido = reducido.resize(esperado.size, Image.Resampling.LANCZOS)
+                  fondo = Image.new("RGBA", esperado.size, (22, 10, 12, 255))
+                  a = Image.alpha_composite(fondo, esperado).convert("RGB")
+                  b = Image.alpha_composite(fondo, obtenido).convert("RGB")
+                  rms = ImageStat.Stat(ImageChops.difference(a, b)).rms
+                  assert math.sqrt(sum(x*x for x in rms) / len(rms)) < 1.5, (nombre, medida, rms)
+              print(nombre, original.size, "→", reducido.size)
+          PY

@@ -1,0 +1,70 @@
+name: Validar gestión de conexiones Supabase
+on:
+  pull_request:
+    paths:
+      - app.py
+      - safara_supabase_storage.py
+      - .github/workflows/conexiones-supabase.yml
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Dependencias de PostgreSQL
+        run: pip install 'psycopg[binary]==3.2.10' 'psycopg-pool==3.2.8'
+      - name: Comprobar pool sin abrir conexiones reales y caché estable
+        run: |
+          python -m py_compile app.py safara_supabase_storage.py
+          python - <<'PY'
+          import ast
+          import hashlib
+          import os
+          import tempfile
+          from dataclasses import dataclass
+          from pathlib import Path
+          from psycopg_pool import ConnectionPool
+          from unittest.mock import patch, Mock
+
+          def cargar(archivo, nombre, ns):
+              tree = ast.parse(Path(archivo).read_text(encoding="utf-8"))
+              node = next(n for n in tree.body if getattr(n, "name", None) == nombre)
+              exec(compile(ast.Module(body=[node], type_ignores=[]), archivo, "exec"), ns)
+              return ns[nombre]
+
+          @dataclass(frozen=True)
+          class Config:
+              database_url: str
+
+          ns = {"SupabaseStorageConfig": Config, "SupabaseStorageOperationError": RuntimeError, "SupabaseStorageConfigurationError": RuntimeError}
+          storage_cls = cargar("safara_supabase_storage.py", "SupabaseSafaraStorage", ns)
+          storage = storage_cls(Config("postgresql://ficticio:ficticio@127.0.0.1:5432/postgres"))
+          try:
+              pool = storage._pool
+              assert pool.min_size == 0 and pool.max_size == 3
+              assert pool.get_stats()["pool_size"] == 0
+              assert pool.max_idle == 20 and pool.max_waiting == 32
+              assert pool.check is not None
+          finally:
+              storage._pool.close()
+          # Comprueba la salud antes de prestar una conexión, conserva SSL y opciones actuales.
+          with patch("psycopg_pool.ConnectionPool") as ctor:
+              ctor.check_connection = ConnectionPool.check_connection
+              obj = storage_cls(Config("postgresql://ficticio:ficticio@127.0.0.1:5432/postgres"))
+              cfg = ctor.call_args.kwargs
+              assert cfg["check"] is ConnectionPool.check_connection
+              assert cfg["kwargs"]["sslmode"] == "require"
+              assert cfg["kwargs"]["prepare_threshold"] is None
+              assert cfg["kwargs"]["options"] == "-c search_path=safara,public"
+          with tempfile.TemporaryDirectory() as carpeta:
+              ruta = Path(carpeta) / "safara_supabase_storage.py"
+              ruta.write_text("version inicial")
+              version = cargar("app.py", "version_backend_supabase", {"os": os, "hashlib": hashlib, "__file__": str(Path(carpeta) / "app.py")})
+              inicial = version()
+              os.utime(ruta, (1, 1))
+              assert version() == inicial
+              ruta.write_text("version modificada")
+              assert version() != inicial
+          print("OK: pool sin conexiones permanentes, máximo 3, salud de conexión y caché por contenido")
+          PY
